@@ -1,8 +1,10 @@
 // One launcher for native chat, extension and quick-reply menus. Host action nodes stay in place.
-export function createComposerTools({root}) {
+export function createComposerTools({root, attachLens, detachLens, moveLens}) {
     const doc=root.ownerDocument, win=doc.defaultView, bars=new Map(), ownedRows=new Set(), ownedGroups=new Set();
     const panes=['chat','tools','quick'], labels={chat:'聊天',tools:'扩展',quick:'快捷'};
     let enabled=false,pane='chat',routing=false,plus=null,wand=null,saved=[],focusFrame=0,rowsFrame=0;
+    let tabSlide=null, liveLens=null, gesture=null;
+    const reduceMotion=win.matchMedia('(prefers-reduced-motion: reduce)');
     const menu=kind=>doc.getElementById(kind==='chat'?'options':kind==='tools'?'extensionsMenu':'qr--bar');
     const content=kind=>kind==='chat'?doc.querySelector('#options .options-content'):menu(kind);
     const trigger=kind=>kind==='chat'?plus:kind==='tools'?wand:doc.getElementById('ilg-qr-toggle');
@@ -32,22 +34,163 @@ export function createComposerTools({root}) {
     function finishAnimations(){const jq=win.jQuery;if(typeof jq==='function')for(const kind of ['chat','tools'])jq(menu(kind)).stop?.(true,true);}
     function nativeClick(kind){const button=trigger(kind);if(!button)return;routing=true;try{button.click();}finally{routing=false;}}
     function focusLauncher(){plus?.focus({preventScroll:true});}
-    function updateBar(el,bar){const active=el.id==='extensionsMenu'?'tools':el.id==='qr--bar'?'quick':'chat';for(const b of bar.children){const selected=b.dataset.pane===active;b.setAttribute('aria-selected',String(selected));b.tabIndex=selected?0:-1;b.disabled=!available(b.dataset.pane);b.title=b.disabled?'当前没有可用的'+labels[b.dataset.pane]+'入口':'';}}
+    function updateBar(el,bar){const active=el.id==='extensionsMenu'?'tools':el.id==='qr--bar'?'quick':'chat';for(const b of bar.querySelectorAll('[role="tab"]')){const selected=b.dataset.pane===active;b.setAttribute('aria-selected',String(selected));b.tabIndex=selected?0:-1;b.disabled=!available(b.dataset.pane);b.title=b.disabled?'当前没有可用的'+labels[b.dataset.pane]+'入口':'';}}
+    const motionAllowed = () => !reduceMotion.matches && !doc.body.classList.contains('reduced-motion');
+    function cancelTabSlide(){
+        tabSlide?.animation.cancel();
+        tabSlide=null;
+    }
+    function tabLensGeometry(kind){
+        const bar=bars.get(content(kind));
+        const lens=bar?.querySelector('.ilg-composer-tab-lens');
+        if(!lens)return null;
+        const track=bar.getBoundingClientRect(),rect=lens.getBoundingClientRect();
+        return track.width&&rect.width ? {lens,track,rect} : null;
+    }
+    function animateTabSlide(from,kind){
+        const target=tabLensGeometry(kind);
+        if(!from||!target||!target.lens.animate)return;
+        // Menus remain native. Carry the painted lens position across their separate tracks.
+        // Sampling the animated rect lets a rapid reversal continue where the lens is now.
+        const ratio=target.track.width/from.track.width;
+        const center=target.track.left+(from.rect.left+from.rect.width/2-from.track.left)*ratio;
+        const distance=center-(target.rect.left+target.rect.width/2);
+        const scale=from.rect.width*ratio/target.rect.width;
+        if(Math.abs(distance)<.5 && Math.abs(scale-1)<.005)return;
+        const animation=target.lens.animate([
+            {transform:`translateX(${distance}px) scaleX(${scale})`},
+            {transform:'none'},
+        ],{duration:Math.min(330,190+Math.abs(distance)*.48),easing:'cubic-bezier(.18,.78,.22,1)'});
+        tabSlide={animation,kind};moveLens?.();
+        animation.onfinish=()=>{if(tabSlide?.animation===animation)tabSlide=null;};
+    }
+    function setLiveLens(next) {
+        if(next===liveLens)return;
+        const old=liveLens; liveLens=next;
+        if(old)detachLens?.(old);
+        if(next)attachLens?.(next);
+    }
+    function endDrag() {
+        if(!gesture)return;
+        const g=gesture;
+        gesture=null;
+        win.cancelAnimationFrame(g.frame);
+        g.lens.style.removeProperty('translate');
+        g.bar.classList.remove('ilg-tab-drag');
+        g.preview?.classList.remove('ilg-tab-preview');
+        if(g.capture.hasPointerCapture(g.id))g.capture.releasePointerCapture(g.id);
+        if(g.moved)moveLens?.();
+    }
+    function paintDrag(g) {
+        g.frame=0;
+        const x=Math.max(g.stops[0].x,Math.min(g.stops.at(-1).x,g.origin+g.dx));
+        const preview=g.stops.reduce((a,b)=>Math.abs(a.x-x)<=Math.abs(b.x-x)?a:b).button;
+        if(preview!==g.preview){
+            g.preview?.classList.remove('ilg-tab-preview');
+            preview.classList.add('ilg-tab-preview');
+            g.preview=preview;
+        }
+        g.lens.style.translate=`${x-g.home}px 0`;
+        moveLens?.();
+    }
+    function wireDrag(bar,lens) {
+        let suppressClick=false;
+        bar.addEventListener('pointerdown',event=>{
+            if(!event.isPrimary||event.button!==0||gesture)return;
+            suppressClick=false;
+            const capture=event.target.closest('[role="tab"]');
+            const active=bar.querySelector('[aria-selected="true"]');
+            if(!capture||capture.disabled||!active)return;
+            // The moving lens can be over another tab during a rapid reversal.
+            if(capture!==active){
+                if(!tabSlide)return;
+                const r=lens.getBoundingClientRect();
+                if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)return;
+            }
+            capture.setPointerCapture(event.pointerId);
+            gesture={bar,lens,capture,id:event.pointerId,x:event.clientX,y:event.clientY,frame:0,moved:false};
+        });
+        bar.addEventListener('pointermove',event=>{
+            const g=gesture;
+            if(!g||g.bar!==bar||g.id!==event.pointerId)return;
+            if(event.pointerType==='mouse'&&!event.buttons){endDrag();return;}
+            g.dx=event.clientX-g.x;
+            if(!g.moved){
+                const dy=event.clientY-g.y;
+                if(Math.abs(dy)>6&&Math.abs(dy)>Math.abs(g.dx)){endDrag();return;}
+                if(Math.abs(g.dx)<4)return;
+                const stops=[...bar.querySelectorAll('[role="tab"]:not(:disabled)')].map(button=>{
+                    const r=button.getBoundingClientRect();
+                    return {button,x:r.left+r.width/2};
+                }).sort((a,b)=>a.x-b.x);
+                const home=stops.find(stop=>stop.button.getAttribute('aria-selected')==='true');
+                if(!home||stops.length<2){endDrag();return;}
+                const painted=lens.getBoundingClientRect();
+                cancelTabSlide();
+                g.origin=painted.width ? painted.left+painted.width/2 : home.x;
+                g.stops=stops;
+                g.home=home.x;
+                g.moved=true;
+                bar.classList.add('ilg-tab-drag');
+                paintDrag(g);
+            }else if(!g.frame){
+                g.frame=win.requestAnimationFrame(()=>paintDrag(g));
+            }
+        });
+        bar.addEventListener('pointerup',event=>{
+            const g=gesture;
+            if(!g||g.bar!==bar||g.id!==event.pointerId)return;
+            if(!g.moved){endDrag();return;}
+            win.cancelAnimationFrame(g.frame);
+            g.dx=event.clientX-g.x;
+            paintDrag(g);
+            const active=bar.querySelector('[aria-selected="true"]').dataset.pane;
+            const from=tabLensGeometry(active);
+            const next=g.preview.dataset.pane;
+            endDrag();
+            suppressClick=true;
+            select(next,{focus:true,dragFrom:from});
+        });
+        for(const type of ['pointercancel','lostpointercapture'])bar.addEventListener(type,event=>{
+            const g=gesture;
+            if(!g||g.bar!==bar||g.id!==event.pointerId)return;
+            if(type==='lostpointercapture'&&event.target!==g.capture)return;
+            const active=bar.querySelector('[aria-selected="true"]').dataset.pane;
+            const from=g.moved && motionAllowed() ? tabLensGeometry(active) : null;
+            endDrag();
+            if(from)animateTabSlide(from,active);
+        });
+        bar.addEventListener('click',event=>{
+            if(!suppressClick||!event.detail)return;
+            suppressClick=false;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        },true);
+    }
     function refresh(){
         if(!enabled||!plus)return;
+        if(tabSlide&&!visible(tabSlide.kind))cancelTabSlide();
         for(const kind of panes)menu(kind)?.classList.toggle('ilg-composer-open',visible(kind));
         const expanded=panes.some(visible);if(plus.getAttribute('aria-expanded')!==String(expanded))plus.setAttribute('aria-expanded',String(expanded));
         for(const [el,bar]of bars)updateBar(el,bar);
+        const open=panes.find(visible),bar=open&&bars.get(content(open));
+        if(gesture&&gesture.bar!==bar)endDrag();
+        setLiveLens(bar?.querySelector('.ilg-composer-lens-glass')||null);
         toolObserver.disconnect();
         if(visible('tools')){classifyTools();toolObserver.observe(menu('tools'),{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['data-nvwa-style','style']});}
     }
-    function select(kind,{toggle=false,focus=false}={}){
+    function select(kind,{toggle=false,focus=false,dragFrom=null}={}){
         if(!enabled||!available(kind))return;
         cancelAnimationFrame(focusFrame);focusFrame=0;finishAnimations();
         if(toggle&&visible(kind)){nativeClick(kind);finishAnimations();focusLauncher();refresh();return;}
+        const previous=panes.find(visible);
+        const switching=previous&&previous!==kind;
+        const from=motionAllowed() ? dragFrom||(switching?tabLensGeometry(previous):null) : null;
+        if(switching)cancelTabSlide();
         for(const other of panes)if(other!==kind&&visible(other)){nativeClick(other);finishAnimations();}
         pane=kind;focusLauncher();if(!visible(kind))nativeClick(kind);finishAnimations();
         const el=content(kind);if(el)decorate(el);refresh();
+        if(from&&visible(kind))animateTabSlide(from,kind);
         if(focus)focusFrame=win.requestAnimationFrame(()=>{focusFrame=0;bars.get(content(kind))?.querySelector('[aria-selected="true"]')?.focus({preventScroll:true});});
     }
     function launcherClick(event){if(routing||!enabled)return;event.preventDefault();event.stopImmediatePropagation();select(available(pane)?pane:'chat',{toggle:true});}
@@ -60,21 +203,30 @@ export function createComposerTools({root}) {
         event.preventDefault();event.stopPropagation();cancelAnimationFrame(focusFrame);focusFrame=0;finishAnimations();
         for(const kind of panes)if(visible(kind))nativeClick(kind);finishAnimations();focusLauncher();refresh();
     }
+    function updateTrackScroll(event){
+        const panel=event.currentTarget;
+        bars.get(panel)?.classList.toggle('ilg-composer-tabs-scrolled',panel.scrollTop>1);
+    }
     function decorate(el){
         if(!enabled||!el.matches('#options .options-content,#extensionsMenu,#qr--bar')||author(el))return;
         let bar=bars.get(el);
         if(!bar){
             bar=doc.createElement('div');bar.className='ilg-composer-tabs';bar.setAttribute('role','tablist');bar.setAttribute('aria-label','输入工具');
+            const lens=doc.createElement('span');lens.className='ilg-composer-tab-lens';lens.setAttribute('aria-hidden','true');bar.append(lens);
+            const glass=doc.createElement('span');glass.className='ilg-composer-lens-glass';lens.append(glass);wireDrag(bar,lens);
             for(const kind of panes){const b=doc.createElement('button');b.type='button';b.dataset.pane=kind;b.textContent=labels[kind];b.setAttribute('role','tab');b.id='ilg-composer-tab-'+(el.id==='extensionsMenu'?'tools':el.id==='qr--bar'?'quick':'chat')+'-'+kind;b.setAttribute('aria-controls',kind==='chat'?'options':kind==='tools'?'extensionsMenu':'qr--bar');b.addEventListener('click',event=>{event.preventDefault();event.stopImmediatePropagation();select(kind,{focus:true});});bar.append(b);}
             bar.addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();event.stopPropagation();const choices=panes.filter(available),active=el.id==='extensionsMenu'?'tools':el.id==='qr--bar'?'quick':'chat',i=choices.indexOf(active);select(event.key==='Home'?choices[0]:event.key==='End'?choices.at(-1):choices[(i+(event.key==='ArrowLeft'?-1:1)+choices.length)%choices.length],{focus:true});});bars.set(el,bar);
+            el.addEventListener('scroll',updateTrackScroll,{passive:true});
         }
+        bar.classList.toggle('ilg-composer-tabs-scrolled',el.scrollTop>1);
         updateBar(el,bar);if(bar.parentElement!==el)el.prepend(bar);
     }
-    function release(el){bars.get(el)?.remove();bars.delete(el);if(el===menu('tools')){toolObserver.disconnect();clearToolLayout();}}
+    function release(el){const bar=bars.get(el);if(bar&&gesture?.bar===bar)endDrag();if(bar&&liveLens&&bar.contains(liveLens))setLiveLens(null);el.removeEventListener('scroll',updateTrackScroll);bars.get(el)?.remove();bars.delete(el);if(el===menu('tools')){toolObserver.disconnect();clearToolLayout();}}
     function ownAttribute(el,name,value){saved.push({el,name,before:el.getAttribute(name),value});el.setAttribute(name,value);}
     function setEnabled(value){
         if(value===enabled){if(value)refresh();return;}
         if(!value){
+            endDrag();setLiveLens(null);cancelTabSlide();
             observer.disconnect();toolObserver.disconnect();cancelAnimationFrame(focusFrame);cancelAnimationFrame(rowsFrame);focusFrame=rowsFrame=0;
             plus?.removeEventListener('click',launcherClick,true);wand?.removeEventListener('click',toolsClick,true);doc.removeEventListener('keydown',keydown,true);
             finishAnimations();for(const kind of panes)if(visible(kind))nativeClick(kind);finishAnimations();enabled=false;root.classList.remove('ilg-merged-tools');

@@ -51,7 +51,7 @@ export function lut(profile, bezel, thick, ior, mag) {
 // 圆角矩形的有向距离（内部为负）
 function rrDist(ax, ay, hw, hh, r) {
     const qx = ax - hw + r, qy = ay - hh + r;
-    return Math.min(Math.max(qx, qy), 0) + Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) - r;
+    return (qx > 0 && qy > 0 ? Math.hypot(qx, qy) : Math.max(qx, qy)) - r;
 }
 
 // 一个像素的取样偏移和法线：写进 out = [偏移x, 偏移y, 法线x×倾斜度, 法线y×倾斜度, 倾斜度]，返回偏移量大小
@@ -60,8 +60,7 @@ function sampler(w, h, r, bez, L) {
     return (x, y, out) => {
         const px = x - hw, py = y - hh, ax = Math.abs(px), ay = Math.abs(py);
         const depth = -rrDist(ax, ay, hw, hh, r);
-        out[0] = out[1] = out[2] = out[3] = out[4] = 0;
-        if (!(depth > 0 && depth < bez)) return 0;
+        if (!(depth > 0 && depth < bez)) return -1;
         // 法线按“半径不小于边缘宽度”的参考圆角来算，边缘比圆角宽时也不会在对角线上出现折痕
         const cx = ax - (hw - Rn), cy = ay - (hh - Rn);
         let nx, ny;
@@ -82,6 +81,7 @@ function raster(sample, x0, y0, cw, ch, sx, sy) {
     for (let j = 0; j < ch; j++) {
         for (let i = 0; i < cw; i++) {
             const m = sample(x0 + (i + 0.5) * sx, y0 + (j + 0.5) * sy, out);
+            if (m < 0) continue;
             if (m > max) max = m;
             buf.set(out, (j * cw + i) * 5);
         }
@@ -89,20 +89,34 @@ function raster(sample, x0, y0, cw, ch, sx, sy) {
     return { buf, cw, ch, max };
 }
 // 两张贴图：位移贴图（R/G=取样偏移）和法线贴图（R/G=朝外法线×倾斜度，B=倾斜度）
-function encode({ buf, cw, ch }, maxO, normals) {
-    const dc = document.createElement('canvas'), nc = normals ? document.createElement('canvas') : null;
-    dc.width = cw; dc.height = ch;
-    if (nc) { nc.width = cw; nc.height = ch; }
-    const dctx = dc.getContext('2d'), nctx = nc?.getContext('2d');
-    const di = dctx.createImageData(cw, ch), ni = nctx?.createImageData(cw, ch), D = di.data, N = ni?.data;
+function mapBitmap() {
+    const canvas = document.createElement('canvas');
+    // Every tile is written from CPU pixels and immediately exported as PNG.
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    let image;
+    return {
+        pixels(width, height) {
+            if (!image || image.width !== width || image.height !== height) {
+                if (canvas.width !== width) canvas.width = width;
+                if (canvas.height !== height) canvas.height = height;
+                image = context.createImageData(width, height);
+            }
+            return image.data;
+        },
+        png() {
+            context.putImageData(image, 0, 0);
+            return canvas.toDataURL('image/png');
+        },
+    };
+}
+function encode({ buf, cw, ch }, maxO, displacement, normal) {
+    const D = displacement.pixels(cw, ch), N = normal?.pixels(cw, ch);
     for (let p = 0, n = cw * ch; p < n; p++) {
         const b4 = p * 4, b5 = p * 5;
         D[b4] = 128 + buf[b5] / maxO * 127; D[b4 + 1] = 128 + buf[b5 + 1] / maxO * 127; D[b4 + 2] = 128; D[b4 + 3] = 255;
         if (N) { N[b4] = 128 + buf[b5 + 2] * 127; N[b4 + 1] = 128 + buf[b5 + 3] * 127; N[b4 + 2] = buf[b5 + 4] * 255; N[b4 + 3] = 255; }
     }
-    dctx.putImageData(di, 0, 0);
-    if (nctx) nctx.putImageData(ni, 0, 0);
-    return { d: dc.toDataURL('image/png'), ...(nc ? { n: nc.toDataURL('image/png') } : {}) };
+    return { d: displacement.png(), ...(normal ? { n: normal.png() } : {}) };
 }
 // feDisplacementMap 的偏移 = scale × (通道值 − 0.5)，所以 scale 取最大偏移 × 255/127
 const scaleOf = maxO => maxO * 255 / 127;
@@ -112,7 +126,7 @@ function buildFull(w, h, r, bez, L, dpr, normals) {
     const k = Math.min(dpr, Math.sqrt(200000 / (w * h)));
     const cw = Math.max(2, Math.round(w * k)), ch = Math.max(2, Math.round(h * k));
     const t = raster(sampler(w, h, r, bez, L), 0, 0, cw, ch, w / cw, h / ch), maxO = Math.max(t.max, 0.001);
-    return { full: encode(t, maxO, normals), scale: scaleOf(maxO), max: maxO };
+    return { full: encode(t, maxO, mapBitmap(), normals ? mapBitmap() : null), scale: scaleOf(maxO), max: maxO };
 }
 /* 大玻璃：九宫格。中间是平的不用画；直边上的贴图沿着边方向不变，取 1 像素宽的条拉伸；只有四个角要整块算。
    所以贴图大小和玻璃尺寸无关：长消息卡片也是按屏幕分辨率画的，边缘高光不糊，流式输出变高时也不用重画 */
@@ -127,7 +141,8 @@ function buildTiles(r, bez, L, dpr, normals) {
     };
     const maxO = Math.max(0.001, ...Object.values(parts).map(p => p.max));
     const tiles = {};
-    for (const [k, p] of Object.entries(parts)) tiles[k] = encode(p, maxO, normals);
+    const displacement = mapBitmap(), normal = normals ? mapBitmap() : null;
+    for (const [k, p] of Object.entries(parts)) tiles[k] = encode(p, maxO, displacement, normal);
     return { tiles, C, scale: scaleOf(maxO), max: maxO };
 }
 
@@ -185,15 +200,26 @@ const lightNode = (res, angle, sign) => `<feColorMatrix in="nmap" type="matrix" 
 /* 滤镜：磨砂 → 材质调色（饱和/亮度/对比）→ 折射（可选色散）→ 厚度阴影 → 高光层（迎光边、背光边、细亮边、边缘反光、内部聚光）
    滤镜区域比贴图高（消息流式输出时卡片会先变高），贴图外面垫中性色：不偏移、不发光 */
 // 把贴图铺到元素上：整张直接拉满；九宫格先铺四条边（往角里多伸 1 像素，盖住拼缝），再铺四个角
-function mapRects(m, w, h) {
+function mapRects(m, w, h, crop) {
     if (m.full) return [[0, 0, w, h]];
     const C = m.C, L = w - 2 * C + 2, H = h - 2 * C + 2;
-    return [[C - 1, 0, L, C], [C - 1, h - C, L, C], [0, C - 1, C, H], [w - C, C - 1, C, H],
+    const rects = [[C - 1, 0, L, C], [C - 1, h - C, L, C], [0, C - 1, C, H], [w - C, C - 1, C, H],
         [0, 0, C, C], [w - C, 0, C, C], [0, h - C, C, C], [w - C, h - C, C, C]];
+    if (!crop) return rects;
+    return rects.map(([x, y, width, height], index) => {
+        y += crop.top;
+        if (y + height <= 0 || y >= crop.height) return [0, 0, 0, 0];
+        // Only the straight side maps are vertically uniform and can be cropped by resizing.
+        if (index === 2 || index === 3) {
+            height = Math.min(y + height, crop.height) - Math.max(0, y);
+            y = Math.max(0, y);
+        }
+        return [x + crop.left, y, width, height];
+    });
 }
 
-export function resizePhysicalFilter(filter, m, w, h) {
-    const rects = mapRects(m, w, h);
+export function resizePhysicalFilter(filter, m, w, h, crop) {
+    const rects = mapRects(m, w, h, crop);
     filter.querySelectorAll('feImage[data-ilg-map]').forEach(image => {
         const rect = rects[Number(image.getAttribute('data-ilg-map'))];
         ['x', 'y', 'width', 'height'].forEach((name, i) => {
@@ -203,9 +229,9 @@ export function resizePhysicalFilter(filter, m, w, h) {
     });
 }
 
-function mapLayer(m, ch, w, h, neutral, res) {
+function mapLayer(m, ch, w, h, neutral, res, crop) {
     const img = (href, rect, id, part) => `<feImage href="${href}" x="${rect[0]}" y="${rect[1]}" width="${rect[2]}" height="${rect[3]}" data-ilg-map="${part}" preserveAspectRatio="none" result="${id}"/>`;
-    const rects = mapRects(m, w, h);
+    const rects = mapRects(m, w, h, crop);
     let html = `<feFlood flood-color="${neutral}" result="${res}0"/>`;
     if (m.full) return html + img(m.full[ch], rects[0], `${res}i`, 0) + `<feComposite in="${res}i" in2="${res}0" operator="over" result="${res}"/>`;
     const T = m.tiles, parts = [T.t, T.b, T.l, T.r, T.tl, T.tr, T.bl, T.br];
@@ -213,15 +239,15 @@ function mapLayer(m, ch, w, h, neutral, res) {
     return html + `<feMerge result="${res}"><feMergeNode in="${res}0"/>${parts.map((_, i) => `<feMergeNode in="${res}${i + 1}"/>`).join('')}</feMerge>`;
 }
 
-export function physicalFilter(m, o, w, h, angle) {
+export function physicalFilter(m, o, w, h, angle, crop) {
     // 放大镜截面再乘折射强度时，超过 1/(1 − 1/放大倍数) 边缘就会折叠成镜像，所以封顶在它的 95%
     const k = o.profile === 'lens' ? Math.min(o.strength, 0.95 / (1 - 1 / Math.max(1.01, o.magnify))) : o.strength;
     const sc = m.scale * k, sp = o.specular, g = o.sharp;
     let out = 'refr', src = 'SourceGraphic';
-    let html = mapLayer(m, 'd', w, h, 'rgb(128,128,128)', 'dmap');
+    let html = mapLayer(m, 'd', w, h, 'rgb(128,128,128)', 'dmap', crop);
     if (needsNormals(o)) {
         // tb：白色，透明度 = 表面倾斜度。仅供已启用的光照与厚度阴影使用。
-        html += mapLayer(m, 'n', w, h, 'rgb(128,128,0)', 'nmap') +
+        html += mapLayer(m, 'n', w, h, 'rgb(128,128,0)', 'nmap', crop) +
             '<feColorMatrix in="nmap" type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 1 0 0" result="tb"/>';
     }
     if (o.blur > 0) { html += `<feGaussianBlur in="SourceGraphic" stdDeviation="${num(o.blur)}" edgeMode="duplicate" result="pre"/>`; src = 'pre'; }

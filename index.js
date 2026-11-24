@@ -19,7 +19,7 @@ import { WEB_PRESETS, normalizeWebPreset, webPresetOf } from './web-presets.js';
 import { createBallGlass } from './ball-glass.js';
 import { installMessageIcons } from './mes-icons.js';
 import { createSettingsPanel, downloadDiagnostic } from './settings-panel.js';
-import { createLiquidGlassWeb } from './liquid-glass-web.js';
+import { createLiquidGlassWeb, webCompatibleFilter } from './liquid-glass-web.js';
 import { createCardTextClarity } from './card-clarity.js';
 import { createGlassReflections } from './glass-reflections.js';
 import { createGlassLighting } from './glass-lighting.js';
@@ -36,7 +36,8 @@ window.__ilgLoaded = new URL('.', import.meta.url).pathname;
 let studioUI = null;
 let flickerCapture = null, flickerReport = null;
 const MODULE = 'iosLiquidGlass';
-const BUILD_VERSION = '2.0.7';
+const BUILD_VERSION = '2.0.10';
+const MAX_INNER_GLASS_BLUR = 16;
 const ENGINE_NAMES = Object.freeze({performance:'御风性能引擎',refraction:'棱光折射引擎'});
 const NS = 'http://www.w3.org/2000/svg';
 const ctx = SillyTavern.getContext();
@@ -614,7 +615,7 @@ const PRESETS_PREVIOUS = {
     ]
 };
 const DEFAULTS = {
-    chatBackground: 'glass', chatVeil: 45, chatFontSize: 0, firstLineIndent: false, justifyText: false, compatibilityMode: 'auto', androidWebViewRefract: false, iosSvgTrial: false, iosMaterial: true,
+    bubbleStyle: 'classic', bubbleBlur: 3.5, chatBackground: 'glass', chatVeil: 45, chatFontSize: 0, firstLineIndent: false, justifyText: false, compatibilityMode: 'auto', androidWebViewRefract: false, iosSvgTrial: false, iosMaterial: true,
     enabled: true, float: true, islands: true, fold: true, topShortcut1: '', topShortcut2: '', qrFold: true, composerLayout: 'split', home: true, toneBtn: true, homeName: 'NVWA 用户', icons: true, refract: true, refractMes: true, font: true, tone: 'time', dayStart: 7, dayEnd: 19, avatar: 'line', orb: true, panelRead: true, dock: false, floatBall: true, ballSnap: true, ballFuse: true, ballSide: 'right', ballY: 0.62, ballFx: 0.92, ballFy: 0.6, ballDock: false,
     webPreset: 'clear', mobileTilt: false, glassStyle: 'original', engine: 'physical', follow: true, pLight: 135, customTextTone: 'auto', customWallpaper: '', readingStyle: 'warm', proseLeading: 0, proseInset: 0, typography: null,
     // 自然弧度没写的参数（厚度、折射率等，只给物理折射截面用）沿用清透立体的
@@ -686,6 +687,8 @@ if (Object.hasOwn(S, 'cardSolid')) { delete S.cardSolid; ctx.saveSettingsDebounc
 S.chatVeil = normalizeChatVeil(S.chatVeil);
 S.chatFontSize = normalizeChatFontSize(S.chatFontSize);
 migrateProseSpacing(S);
+S.bubbleStyle = S.bubbleStyle === 'double' ? 'double' : 'classic';
+S.bubbleBlur = normalizeBubbleBlur(S.bubbleBlur);
 S.chatBackground = S.chatBackground === 'transparent' ? 'transparent' : 'glass';
 S.readingStyle = normalizeReadingStyle(S.readingStyle);
 S.iosMaterial = S.iosMaterial === true;
@@ -822,6 +825,12 @@ function popupOwnsStyle(el) {
 function adaptedPanel(el) {
     return isNativePopup(el) ? el.querySelector(ADAPTED_PANEL_SEL) : null;
 }
+function syncAdaptedPanel(el, it) {
+    const panel = adaptedPanel(el);
+    it.kind = panel ? 'clearPanel' : 'panel';
+    el.classList.toggle('ilg-adapted', !!panel);
+    el.classList.toggle('ilg-preset-glass', panel?.id === 'nvwa-panel');
+}
 function trackable(el) {
     const popup = el.closest('dialog, .popup, [role="dialog"]:not(.ilg-recent)');
     return (!popup || isNativePopup(popup) && !popupOwnsStyle(popup)) && !(el.id === 'world_popup' && inDrawer(el));
@@ -829,7 +838,7 @@ function trackable(el) {
 const MES_SEL = '.mes:not(.smallSysMes)';
 
 const root = document.documentElement;
-const composerTools = createComposerTools({root});
+const composerTools = createComposerTools({root, attachLens: el => track(el, 'bar'), detachLens: untrack, moveLens: () => lensWallpaper.follow()});
 const lightScope = createLightScope(root);
 const webGlass = createLiquidGlassWeb();
 const reflections = createGlassReflections();
@@ -865,6 +874,81 @@ const iosWallpaper=createIOSWallpaperRefraction({background:()=>{
     return null;
 },onReady:()=>requestAnimationFrame(()=>{repaintVisible('wallpaper');const status=document.getElementById('ilg-status');if(status)status.textContent=statusText();})});
 const iosWallpaperRequested=()=>isIOS&&S.refract&&S.compatibilityMode!=='blur'&&webStyleEnabled()&&!document.body.classList.contains('no-blur');
+function visibleWallpaper() {
+    for (const id of ['bg_custom', 'bg1']) {
+        const el = document.getElementById(id);
+        if (!el) continue;
+        const style = getComputedStyle(el);
+        if (style.display !== 'none' && style.visibility === 'visible' && +style.opacity >= .98 && /^url\(/.test(style.backgroundImage)) return el;
+    }
+    return null;
+}
+const lensWallpaper = createIOSWallpaperRefraction({
+    background: visibleWallpaper, hostClass: 'ilg-lens-wallpaper-host', planeClass: 'ilg-lens-wallpaper', inheritSourceFilter: true,
+    onReady: () => paintMany(document.querySelectorAll('.ilg-composer-lens-glass.ilg-control-surface, dialog.ilg-adapted[open]'), 'wallpaper-lens'),
+    followingMotion: el => (el.classList.contains('ilg-adapted') ? el : el.parentElement)?.getAnimations().some(a => a.playState === 'running'),
+});
+const messageRimFilters = new WeakMap();
+function disposeMessageRim(rim) {
+    messageRimFilters.get(rim)?.filter.remove();
+    messageRimFilters.delete(rim);
+}
+function layoutMessageCrop(plane, surface, rect, bleed, rim, geometry) {
+    // The texture is viewport-sized, but the reading sheet's corners belong to the row, not the viewport.
+    const clip=surface.parentElement.getBoundingClientRect();
+    const top=bleed+clip.top-rect.top, bottom=bleed+rect.bottom-clip.bottom;
+    // The largest avatar seam plus corner radius fits in this offscreen allowance.
+    // Beyond it, scrolling through the body should not invalidate the wallpaper clip.
+    const sheetTop = Math.max(-256, top), sheetBottom = Math.max(-256, bottom);
+    const inset=`inset(calc(${sheetTop}px + var(--ilg-bubble-seam)) calc(${bleed}px + var(--ilg-bubble-inset)) calc(${sheetBottom}px + var(--ilg-bubble-inset)) round max(0px, calc(var(--ilg-bubble-r) - var(--ilg-bubble-inset))))`;
+    if(plane._ilgClip!==inset){plane._ilgClip=inset;plane.style.clipPath=inset;}
+    if (!rim) return '';
+    const width = Math.ceil(rect.width + bleed * 2), height = Math.ceil(rect.height + bleed * 2);
+    if (largeWebViewMessage({webView: true, kind: 'mes', width, height, dpr: devicePixelRatio})) {
+        disposeMessageRim(rim);
+        return '';
+    }
+    const { id, radius, options, key } = geometry;
+    const rowWidth = Math.round(clip.width), fullHeight = Math.round(clip.height);
+    if (Math.min(rowWidth, fullHeight) < 2 * Math.ceil(Math.max(radius, options.bezel)) + 4) {
+        disposeMessageRim(rim);
+        return '';
+    }
+    const map = getMaps(rowWidth, fullHeight, radius, options);
+    // Red and blue each need one more viewport-sized displacement pass. Keep their
+    // combined area inside the existing surface budget; larger crops still refract.
+    const aberration = options.strength > 0 && !largeWebViewMessage({webView: true, kind: 'mes', width, height: height * 2, dpr: devicePixelRatio})
+        ? options.aberration : 0;
+    const spread = 1 + aberration / 100;
+    const samplingLimit = (bleed - 2 - 3 * options.blur) / map.max;
+    const lensLimit = options.profile === 'lens' ? 0.95 / (1 - 1 / Math.max(1.01, options.magnify)) : Infinity;
+    const strength = Math.min(options.strength, Math.min(samplingLimit, lensLimit) / spread);
+    const filterKey = `${key}:${aberration}:${strength}`;
+    // Offscreen caps do not move the straight-side samples. Keep their map geometry stable while scrolling.
+    const cropTop = Math.max(-map.C, Math.round(top));
+    const cropBottom = Math.min(height + map.C, Math.round(top + clip.height));
+    const rowHeight = cropBottom - cropTop;
+    const crop = { left: bleed, top: cropTop, height };
+    const previous = messageRimFilters.get(rim);
+    if (previous?.map !== map || previous.key !== filterKey) {
+        const filter = filterOf(previous || { id }, width, height);
+        filter.innerHTML = physicalFilter(map, { ...options, aberration, strength }, rowWidth, rowHeight, S.pLight, crop);
+        messageRimFilters.set(rim, { id, filter, map, key: filterKey, width, height, rowWidth, rowHeight, cropTop });
+    } else if (previous.width !== width || previous.height !== height || previous.rowWidth !== rowWidth
+        || previous.rowHeight !== rowHeight || previous.cropTop !== cropTop) {
+        if (previous.width !== width || previous.height !== height) filterOf(previous, width, height);
+        resizePhysicalFilter(previous.filter, map, rowWidth, rowHeight, crop);
+        Object.assign(previous, { width, height, rowWidth, rowHeight, cropTop });
+    }
+    const topStop = `${cropTop}px`, bottomStop = `${height - cropBottom}px`;
+    if (rim.style.getPropertyValue('--ilg-rim-top') !== topStop) rim.style.setProperty('--ilg-rim-top', topStop);
+    if (rim.style.getPropertyValue('--ilg-rim-bottom') !== bottomStop) rim.style.setProperty('--ilg-rim-bottom', bottomStop);
+    return `url(#${id})`;
+}
+const messageWallpaper = createIOSWallpaperRefraction({background: visibleWallpaper, layoutPlane:layoutMessageCrop,
+    hostClass: 'ilg-message-wallpaper-host', planeClass: 'ilg-message-wallpaper-plane', rimClass: 'ilg-message-wallpaper-rim', bleed: 24, inheritSourceFilter: true, disposeRim: disposeMessageRim,
+    onReady: () => requestAnimationFrame(() => paintMany([...visibleItems].filter(el => el.classList.contains('ilg-message-bounded-glass')), 'message-wallpaper')),
+});
 const items = new Map();
 // Host UI state changes only need surfaces near the viewport; other messages update on intersection.
 const visibleItems = new Set();
@@ -936,11 +1020,12 @@ function filterOf(it, w, h, slot = 'filter') {
 // 滤镜只负责折射；两种材质的表面反光统一在 CSS / 融合距离场中绘制，避免重复叠亮。
 const ARC_ONLY = Object.freeze({ specular: 0, sharp: 4, edgeShade: 0, fresnel: 0, caustic: 0 });
 // 统一玻璃表面；折叠顶栏与空输入区保持高透，仅有内容的输入区启用可读层。
-const inputGlass = el => el.matches('#nonQRFormItems, #ilg-composer-input-glass');
-const controlSurface = el => el.matches('.ilg-island, #nonQRFormItems, #ilg-floor, .ilg-composer-glass');
+const inputGlass = el => el.matches('#nonQRFormItems, #ilg-composer-input-glass, .ilg-composer-lens-glass');
+const controlSurface = el => el.matches('.ilg-island, #nonQRFormItems, #ilg-floor, .ilg-composer-glass, .ilg-composer-lens-glass');
 let inputMaterialReadable = false, inputCompositionText = '';
 const foldedMenuSurface = el => S.fold && el.classList.contains('ilg-island') && el.icons?.some(icon => icon.id === 'ilg-fold-button');
-const controlReadable = el => controlSurface(el) && (inputGlass(el) ? inputMaterialReadable : el.id === 'ilg-composer-plus-glass' ? false : S.islands && S.dock);
+const controlReadable = el => controlSurface(el) && !el.classList.contains('ilg-composer-lens-glass')
+    && (inputGlass(el) ? inputMaterialReadable : el.id === 'ilg-composer-plus-glass' ? false : S.islands && S.dock);
 function syncInputMaterial(repaint = true) {
     const value = document.getElementById('send_textarea')?.value || '';
     const next = value.trim().length > 0 || inputCompositionText.trim().length > 0;
@@ -965,8 +1050,12 @@ for (const type of ['compositionstart', 'compositionupdate', 'compositionend']) 
 }, true);
 document.addEventListener('focusin', e => { if (e.target.id === 'send_textarea') syncInputMaterial(); });
 function surfaceBlur(it, el) {
+    if (it.followMaterial) return it.kind === 'panel' ? Math.max(8, S.barBlur) : S.barBlur;
     if (el.matches(HOST_MENU_SEL)) return 10;
     if (composerGlassSurface(el)) return 6;
+    // Guarded bubbles use one viewport-sized outer blur, not a full-message SVG or inner pass.
+    if (el.classList.contains('ilg-message-bounded-glass')) return Math.max(3.5, S.barBlur);
+    if (it.bubbleReading) return S.barBlur;
     if (it.kind === 'mes' && S.chatBackground === 'transparent') return 0;
     const blur = KIND[it.kind].blur();
     // Native input menus sit over message text; keep that text from competing with their labels.
@@ -974,8 +1063,8 @@ function surfaceBlur(it, el) {
     return controlReadable(el) ? Math.max(1.1, blur) : blur;
 }
 // 新版：模糊、调色、折射全在一个 SVG 滤镜里，所以 backdrop-filter 只写 url()
-function buildPhysical(it, el, w, h, r) {
-    const kind = KIND[it.kind], control = controlReadable(el);
+function buildPhysical(it, el, w, h, r, blur = surfaceBlur(it, el)) {
+    const kind = KIND[it.followMaterial ? 'bar' : it.kind], control = controlReadable(el);
     const baseBezel = Math.max(2, S.pBezel * kind.bezelK);
     const bezel = control ? Math.max(2, Math.min(baseBezel, Math.min(w, h) * .2)) : baseBezel;
     const o = {
@@ -984,13 +1073,13 @@ function buildPhysical(it, el, w, h, r) {
         controlCore: control, controlRadius: r, controlBlur: inputGlass(el) ? 3 : 5.5,
         // 中心遮罩随尺寸变化，不能只复用九宫格边缘的尺寸更新。
         controlGeometry: control ? [w, h, r].join(':') : '',
-        strength: S.pStrength * kind.k * (foldedMenuSurface(el) ? .82 : 1), aberration: S.pAberration, blur: surfaceBlur(it, el),
+        strength: S.pStrength * kind.k * (foldedMenuSurface(el) ? .82 : 1), aberration: S.pAberration, blur,
         saturate: S.pSaturate, brightness: S.pBrightness, contrast: S.pContrast,
         // 只留弧度：滤镜里不画高光、边缘反光、厚度阴影和聚光。法线贴图和光照节点因此不再生成，GPU 也少算几层。
         ...ARC_ONLY,
     };
     // Compact clear lens for composer sheets, using the existing physical map cache.
-    if (it.kind === 'panel' && composerGlassSurface(el)) Object.assign(o, {
+    if (it.kind === 'panel' && !it.followMaterial && composerGlassSurface(el)) Object.assign(o, {
         profile: 'lens', ior: 1.45, magnify: 1.35, bezel: Math.min(14, r * .65),
         thickness: 28, strength: .9, aberration: .15, blur: 6,
         saturate: 1.15, brightness: 1.02, contrast: 1,
@@ -1013,17 +1102,18 @@ function buildPhysical(it, el, w, h, r) {
 
 function buildFilter(it, w, h, r, el) {
     it.physical = null;
-    const sc = S.scale * KIND[it.kind].k * (el && foldedMenuSurface(el) ? .82 : 1), a = S.aberration * KIND[it.kind].k;
+    const kind = it.followMaterial ? 'bar' : it.kind;
+    const sc = S.scale * KIND[kind].k * (el && foldedMenuSurface(el) ? .82 : 1), a = S.aberration * KIND[kind].k;
     const f = filterOf(it, w, h);
     let html = `<feFlood flood-color="rgb(128,128,128)" result="neutral"/>` +
-        `<feImage href="${makeMap(w, h, r, S.bevel * (it.kind === 'bar' ? 1.3 : 1))}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="img"/>` +
+        `<feImage href="${makeMap(w, h, r, S.bevel * (kind === 'bar' ? 1.3 : 1))}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="img"/>` +
         `<feComposite in="img" in2="neutral" operator="over" result="map"/>`;
     if (a > 0.5) {
         html += disp(sc + a, 'dr') + disp(sc, 'dg') + disp(Math.max(0, sc - a), 'db') +
             '<feColorMatrix in="dr" type="matrix" values="1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0" result="r"/>' +
             '<feColorMatrix in="dg" type="matrix" values="0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 1 0" result="g"/>' +
             '<feColorMatrix in="db" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 1 0" result="b"/>' +
-            '<feBlend in="r" in2="g" mode="screen" result="rg"/><feBlend in="rg" in2="b" mode="screen"/>';
+            `<feBlend in="r" in2="g" mode="screen" result="rg"/><feBlend in="rg" in2="b" mode="screen"/>`;
     } else {
         html += disp(sc);
     }
@@ -1039,7 +1129,7 @@ function refractAllowed(it) {
 
 // Cards keep their fixed-position descendants outside the filter's containing block.
 // The independent layer uses the same filter builder as ordinary message and input glass.
-function messageSurface(el, it) {
+function messageSurface(el, it, doubleGlass) {
     // Prepare the owned wrapper before folding. CSS switches at the width breakpoint,
     // so an expanded frame does not wait for a resize callback to bound its backdrop.
     const viewportReady = androidHost && it.largeWebView && CSS.supports('overflow', 'clip');
@@ -1050,10 +1140,21 @@ function messageSurface(el, it) {
         const text = el.querySelector('.mes_text');
         if (!el.classList.contains('ilg-card-renderer') && text?.querySelector(CARD_RENDERER_CANDIDATES)) applyCardMarkers([text]);
     }
-    const separate = viewportReady || el.classList.contains('ilg-content-overlay') || el.classList.contains('ilg-card-renderer');
+    // A filtered message row would also be a backdrop root; its inner sheet
+    // could not sample the wallpaper. Paint the outer glass on an empty plane.
+    const boundedGlass = viewportReady && S.bubbleStyle === 'double'
+        && document.body.matches('body.bubblechat:not(.waifuMode, .no-blur)')
+        && !matchMedia('(forced-colors: active)').matches
+        && !el.matches('.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-content-overlay');
+    el.classList.toggle('ilg-message-bounded-glass', boundedGlass);
+    const separate = doubleGlass || viewportReady || el.classList.contains('ilg-content-overlay') || el.classList.contains('ilg-card-renderer');
     el.classList.toggle('ilg-message-backdrop', separate);
     el.classList.toggle('ilg-message-viewport', viewportReady);
     if (!separate) {
+        if (it.backdrop) {
+            webGlass.release(it.backdrop);
+            messageWallpaper.release(it.backdrop);
+        }
         it.backdrop?.remove(); it.backdropClip?.remove();
         it.backdrop = it.backdropClip = null;
         return el;
@@ -1078,21 +1179,25 @@ function messageSurface(el, it) {
 }
 
 // 先量后写：一批表面一起量完尺寸和圆角再统一写样式。边量边写时，每量一个都要让浏览器把整页样式重算一遍（长聊天滚动卡顿的主因）。
-function measure(el) {
-    const w = el.offsetWidth, h = el.offsetHeight;
-    return { w, h, r: w && h ? radiusOf(el, w, h) : 0 };
+function messageGeometry(el, w, h) {
+    const geo = { w, h, r: w && h ? radiusOf(el, w, h) : 0 };
+    if (S.bubbleStyle !== 'double' || w <= 0 || h <= 0) return geo;
+    // Guarded Android rows use the bounded outer plane instead of the ordinary two-filter path.
+    const it = items.get(el);
+    if (it?.kind !== 'mes' || !document.body.matches('body.bubblechat:not(.waifuMode, .no-blur)')
+        || matchMedia('(forced-colors: active)').matches
+        || el.matches('.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay, .ilg-message-viewport')) return geo;
+    geo.bubbleReading = true;
+    return geo;
 }
+function measure(el) { return messageGeometry(el, el.offsetWidth, el.offsetHeight); }
 function paintMany(list, reason, measured = null) {
     const jobs = [];
     for (const el of list) {
         const it = items.get(el);
         if (!it) continue;
         if (!el.isConnected || !trackable(el)) { untrack(el); continue; }
-        if (it.kind === 'panel' || it.kind === 'clearPanel') {
-            const panel = adaptedPanel(el);
-            it.kind = panel ? 'clearPanel' : 'panel';
-            el.classList.toggle('ilg-adapted', !!panel);
-        }
+        if (it.kind === 'panel' || it.kind === 'clearPanel') syncAdaptedPanel(el, it);
         jobs.push(el);
     }
     if (flickerCapture) flickerCapture.messagePaints(reason, jobs.filter(el => items.get(el).kind === 'mes').length);
@@ -1106,11 +1211,7 @@ function paint(el, geo) {
     if (!geo) {
         if (!el.isConnected) { untrack(el); return; }
         if (!trackable(el)) { untrack(el); return; }
-        if (it.kind === 'panel' || it.kind === 'clearPanel') {
-            const panel = adaptedPanel(el);
-            it.kind = panel ? 'clearPanel' : 'panel';
-            el.classList.toggle('ilg-adapted', !!panel);
-        }
+        if (it.kind === 'panel' || it.kind === 'clearPanel') syncAdaptedPanel(el, it);
         geo = measure(el);
     }
     if (it.kind !== 'mes') {
@@ -1120,6 +1221,7 @@ function paint(el, geo) {
         else {
             visibleItems.delete(el); iosWallpaper.release(el);
             if (it.kind === 'panel' || it.kind === 'clearPanel') {
+                if (it.followMaterial) lensWallpaper.release(el);
                 reflections.release(el); webGlass.release(el);
                 it.filter?.remove(); it.filter = null; it.physical = null;
                 el.style.backdropFilter = ''; el.style.webkitBackdropFilter = '';
@@ -1129,7 +1231,11 @@ function paint(el, geo) {
         }
     }
     it.largeWebView = largeWebViewMessage({webView:androidHost,kind:it.kind,width:geo.w,height:geo.h,dpr:devicePixelRatio,previous:it.largeWebView});
-    const surface = it.kind === 'mes' ? messageSurface(el, it) : el;
+    const surface = it.kind === 'mes' ? messageSurface(el, it, geo.bubbleReading) : el;
+    const boundedGlass = it.kind === 'mes' && el.classList.contains('ilg-message-bounded-glass');
+    if (it.kind === 'mes') {
+        it.bubbleReading = geo.bubbleReading && !el.classList.contains('ilg-message-viewport');
+    }
     // Keep only the empty composer glass planes on stable compositor layers.
     // Never transform the message/form ancestors of authored fixed-position UI.
     el.classList.toggle('ilg-stable-composer', androidHost && el.classList.contains('ilg-composer-glass'));
@@ -1139,15 +1245,42 @@ function paint(el, geo) {
     it.renderPath = 'pending'; it.fallbackReason = '';
     const composer = it.kind === 'panel' && composerGlassSurface(el);
     el.classList.toggle('ilg-composer-liquid', composer);
+    const adapted = it.kind === 'clearPanel';
+    const tabLens = el.classList.contains('ilg-composer-lens-glass');
+    const wasFollowing = it.followMaterial;
+    const mergedTools = composer && root.classList.contains('ilg-merged-tools');
+    it.followMaterial = adapted || tabLens || mergedTools;
+    el.classList.toggle('ilg-follow-material', it.followMaterial);
     const cssMode = cssGlassActive();
     el.classList.toggle('ilg-css-surface', cssMode);
     // Scrollable Android panels share the compositor with chat; avoid retaining an SVG backdrop across popup transitions.
     const stablePanel = androidHost && (it.kind === 'panel' || it.kind === 'clearPanel');
-    const useWeb = !stablePanel && (it.kind === 'bar' || composer) && webStyleEnabled();
+    const noBlur = document.body.classList.contains('no-blur');
+    const useWeb = !(noBlur && it.followMaterial)
+        && ((!stablePanel && (it.kind === 'bar' || composer)) || it.followMaterial) && webStyleEnabled();
+    const webBubble = it.bubbleReading && webStyleEnabled();
     if (!useWeb) webGlass.release(el);
+    if (!webBubble && it.backdrop?.style.getPropertyValue('--ilg-web-tint')) {
+        webGlass.release(it.backdrop);
+        it.backdrop.style.removeProperty('--ilg-web-tint');
+    }
+    const { w, h, r } = geo;
+    // A native backdrop can sample the real tab labels along with the scene.
+    const nativeLens = tabLens && refractAllowed(it);
+    const sampleLens = tabLens && !nativeLens && !cssMode && S.refract && iosWallpaperRequested() && !noBlur;
+    if (!useWeb || !nativeLens) el.classList.toggle('ilg-lens-refracts-labels', nativeLens);
+    // The dialog contents keep their native scrolling. On mobile only its static wallpaper can be displaced.
+    const samplePopup = adapted && (stablePanel || iosWallpaperRequested()) && !cssMode && !noBlur && S.refract
+        && (canRefract() || iosWallpaperRequested()) && Math.max(w, h) <= 1024
+        && !largeWebViewMessage({webView: true, kind: 'mes', width: w, height: h, dpr: devicePixelRatio});
+    if ((it.followMaterial || wasFollowing) && !sampleLens && !samplePopup) lensWallpaper.release(el);
+    if (it.followMaterial && (cssMode || noBlur || useWeb || !S.refract)) {
+        it.filter?.remove(); it.filter = null; it.physical = null;
+    }
     if (!useWeb||!iosWallpaperRequested()) iosWallpaper.release(el);
-    if (document.body.classList.contains('no-blur')) {
+    if (noBlur) {
         it.renderPath = 'no-blur';
+        if (it.backdrop) messageWallpaper.release(it.backdrop);
         reflections.release(el);
         setPhys(el, it, false);
         surface.style.backdropFilter = 'none';
@@ -1155,9 +1288,28 @@ function paint(el, geo) {
         return;
     }
     const blur = surfaceBlur(it, el);
-    const reading = it.kind === 'mes' ? ' var(--ilg-reading-filter, blur(0px))' : '';
+    const lensBlur = nativeLens ? Math.min(blur, .4) : blur;
+    const reading = it.kind === 'mes' && !it.bubbleReading ? ' var(--ilg-reading-filter, blur(0px))' : '';
     const tail = `blur(${blur}px) saturate(${S.saturate}) brightness(${S.brightness})` + reading;
-    const { w, h, r } = geo;
+    if (it.backdrop) {
+        // Draw the wallpaper directly when WebView cannot sample it through a scrolling backdrop.
+        if (boundedGlass && it.visible && w && h) {
+            const wallpaperTone = `saturate(${S.saturate}) brightness(${S.brightness})`;
+            const refractRim = !cssMode && S.engine === 'physical' && refractAllowed(it)
+                && !el.matches('.ilg-card-renderer:not(.ilg-inline-card)');
+            let rim = null;
+            if (refractRim) {
+                const options = {
+                    ...ARC_ONLY, profile: S.profile, ior: S.pIor, magnify: S.pMagnify,
+                    bezel: Math.min(40, Math.max(2, S.pBezel * KIND.bar.bezelK)), thickness: Math.min(60, S.pThickness * KIND.bar.thickK),
+                    strength: S.pStrength * KIND.bar.k, aberration: Math.min(6, S.pAberration), blur: Math.min(1.5, KIND.bar.blur()),
+                    saturate: S.pSaturate, brightness: S.pBrightness, contrast: S.pContrast,
+                };
+                rim = { id: it.id + '-rim', radius: r, options, key: JSON.stringify(options) };
+            }
+            messageWallpaper.paint(surface, `blur(max(var(--ilg-wallpaper-core-min, 6px), ${blur}px)) ${wallpaperTone}${reading}`, rim);
+        } else messageWallpaper.release(it.backdrop);
+    }
     // A closed drawer has no pixels to update; retain its last valid filter for reopening.
     if (!w || !h) return;
     if (cssMode) {
@@ -1165,12 +1317,37 @@ function paint(el, geo) {
         // CSS material owns its rim; skip displacement maps and canvas reflections.
         setPhys(el, it, false);
         let lightBlur;
-        if (it.kind === 'mes') lightBlur = S.chatBackground === 'transparent' ? 0 : Math.max(1.5, Math.min(6, blur));
+        if (boundedGlass || mergedTools) lightBlur = blur;
+        else if (it.followMaterial) lightBlur = Math.max(.75, Math.min(1.5, blur));
+        else if (it.bubbleReading) lightBlur = Math.max(1, Math.min(3, blur));
+        else if (it.kind === 'mes') lightBlur = S.chatBackground === 'transparent' ? 0 : Math.max(1.5, Math.min(6, blur));
         else if (control) lightBlur = controlReadable(el) ? (inputGlass(el) ? 3.5 : 4) : Math.max(.75, Math.min(1.5, blur));
         else lightBlur = Math.max(1, Math.min(it.kind === 'panel' || it.kind === 'toast' ? 8 : 3, blur));
         const filter = (lightBlur ? `blur(${lightBlur}px) saturate(${Math.max(1, Math.min(1.35, S.saturate))})` : reading ? 'blur(0px)' : 'none') + reading;
         surface.style.backdropFilter = filter;
         surface.style.webkitBackdropFilter = filter;
+        return;
+    }
+    if (webBubble) {
+        reflections.release(el);
+        setPhys(el, it, false);
+        it.filter?.remove(); it.filter = null; it.physical = null;
+        // Use the chrome's Web lens only on compact, nearby bubbles. Long messages
+        // keep its preset tint and filter chain without a full-size displacement map.
+        const compact = !it.largeWebView && w >= 24 && h >= 24 && Math.max(w, h) <= 1024 && w * h <= 256 * 1024;
+        if (compact && !isIOS && refractAllowed(it)) {
+            webGlass.paint(surface, it, { width: w, height: h, refract: true,
+                filter: () => filterOf(it, w, h, 'webFilter'), radius: r, preset: S.webPreset });
+            it.renderPath = it.web ? 'web' : 'web-compatible';
+        } else {
+            webGlass.release(surface);
+            const recipe = webPresetOf(S.webPreset);
+            const filter = webCompatibleFilter(recipe);
+            surface.style.setProperty('--ilg-web-tint', recipe.tint);
+            surface.style.backdropFilter = filter;
+            surface.style.webkitBackdropFilter = filter;
+            it.renderPath = 'web-compatible';
+        }
         return;
     }
     // Apply the large-surface budget before allocating either reflections or SVG maps.
@@ -1183,14 +1360,40 @@ function paint(el, geo) {
     if (useWeb) {
         it.renderPath = 'web-compatible';
         setPhys(el, it, false);
+        const refract = S.refract && (canRefract() || iosWallpaperRequested()) && (!stablePanel || samplePopup);
+        if (!refract && it.followMaterial && it.web) webGlass.release(el);
         webGlass.paint(el, it, { width: w, height: h,
-            refract: S.refract && (canRefract() || iosWallpaperRequested()),
-            sourcePlane: iosWallpaperRequested()?value=>iosWallpaper.paint(el,value):null,
+            refract,
+            backdropBlurLimit: nativeLens ? .4 : undefined,
+            backdropBlurFloor: mergedTools ? blur : undefined,
+            onBackdropRefraction: nativeLens ? active => el.classList.toggle('ilg-lens-refracts-labels', active) : null,
+            sourcePlane: sampleLens || samplePopup ? value => {
+                const painted = lensWallpaper.paint(el, value);
+                if (painted) {
+                    it.renderPath = 'web-wallpaper';
+                    if (samplePopup) lensWallpaper.follow();
+                }
+                return painted;
+            } : !stablePanel && iosWallpaperRequested() ? value => iosWallpaper.paint(el, value) : null,
             filter: () => filterOf(it, w, h, 'webFilter'), radius: r, preset: S.webPreset, refractionScale: foldedMenuSurface(el) ? .82 : 1, controlCore: control && controlReadable(el), controlBlur: inputGlass(el) ? 3 : 5.5,
             // 输入胶囊上下两条边的折射圈加厚一点（用户 2026-11-05 要求），岛保持上游原样
             bendY: inputGlass(el) ? 1.5 : 1 });
         if(iosWallpaperRequested()&&el.querySelector(':scope > .ilg-ios-wallpaper-plane'))it.renderPath='web-wallpaper';
         return;
+    }
+    if (samplePopup) {
+        const physical = S.engine === 'physical';
+        const url = `url(#${it.id})`;
+        if (lensWallpaper.paint(el, physical ? url : `${url} ${tail}`)) {
+            if (physical) buildPhysical(it, el, w, h, r);
+            else buildFilter(it, w, h, r, el);
+            lensWallpaper.follow();
+            it.renderPath = physical ? 'physical-wallpaper' : 'legacy-wallpaper';
+            setPhys(el, it, physical);
+            surface.style.backdropFilter = 'none';
+            surface.style.webkitBackdropFilter = 'none';
+            return;
+        }
     }
     const phys = refractAllowed(it) && S.engine === 'physical' && !guarded;
     if (guarded && refractAllowed(it)) {
@@ -1215,17 +1418,24 @@ function paint(el, geo) {
     if (canRefract() && !isIOS) surface.style.webkitBackdropFilter = '';
     if (phys) {
         it.renderPath = 'physical';
-        buildPhysical(it, el, w, h, r);
+        buildPhysical(it, el, w, h, r, lensBlur);
+        if(sampleLens)lensWallpaper.paint(el, `url(#${it.id})`);
         surface.style.backdropFilter = `url(#${it.id})` + reading;
         if (isIOS) surface.style.webkitBackdropFilter = `url(#${it.id})` + reading;
     } else if (!guarded && refractAllowed(it)) {
         it.renderPath = 'legacy';
         buildFilter(it, w, h, r, el);
-        surface.style.backdropFilter = `url(#${it.id}) ${tail}`;
-        if (isIOS) surface.style.webkitBackdropFilter = `url(#${it.id}) ${tail}`;
+        const lens = `url(#${it.id})`;
+        const filter = nativeLens
+            ? `${lens} blur(${lensBlur}px) saturate(${S.saturate}) brightness(${S.brightness})`
+            : `${lens} ${tail}`;
+        if(sampleLens)lensWallpaper.paint(el,filter);
+        surface.style.backdropFilter = filter;
+        if (isIOS) surface.style.webkitBackdropFilter = filter;
     } else {
         it.renderPath = iosMaterialActive() ? 'ios-compatible' : 'blur';
-        const fallback = control && controlReadable(el) ? `blur(${Math.max(3.5, blur)}px) saturate(${S.saturate}) brightness(${S.brightness})` : tail;
+        const visibleBlur = control && controlReadable(el) ? Math.max(3.5, blur) : blur;
+        const fallback = visibleBlur !== blur ? `blur(${visibleBlur}px) saturate(${S.saturate}) brightness(${S.brightness})${reading}` : tail;
         surface.style.backdropFilter = fallback;
         if (isIOS || !canRefract()) surface.style.webkitBackdropFilter = fallback;
     }
@@ -1254,7 +1464,7 @@ const ro = new ResizeObserver(entries => {
         const box = e.borderBoxSize?.length === 1 ? e.borderBoxSize[0] : null;
         if (box && getComputedStyle(e.target).writingMode === 'horizontal-tb') {
             const w = Math.round(box.inlineSize), h = Math.round(box.blockSize);
-            measured.set(e.target, { w, h, r: w && h ? radiusOf(e.target, w, h) : 0 });
+            measured.set(e.target, messageGeometry(e.target, w, h));
         } else measured.set(e.target, measure(e.target));
     }
     for (const e of entries) {
@@ -1308,7 +1518,9 @@ function observeSurface(el, it) {
         if (content) {
             it.contentObserver = new MutationObserver(() => {
                 if (popupOwnsStyle(el)) { untrack(el); return; }
-                if (el.classList.contains('ilg-adapted') !== !!adaptedPanel(el)) paint(el);
+                const panel = adaptedPanel(el);
+                if (el.classList.contains('ilg-adapted') !== !!panel
+                    || el.classList.contains('ilg-preset-glass') !== (panel?.id === 'nvwa-panel')) paint(el);
             });
             it.contentObserver.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-nvwa-style'] });
         }
@@ -1353,6 +1565,7 @@ function trackMessages(elements) {
 }
 
 function untrack(el) {
+    lensWallpaper.release(el);
     composerTools.release(el);
     releaseTrayHeading(el);
     lightScope.release(el);
@@ -1364,11 +1577,16 @@ function untrack(el) {
     if (!it) return;
     it.contentObserver?.disconnect();
     it.filter?.remove();
+    if (it.backdrop) {
+        webGlass.release(it.backdrop);
+        messageWallpaper.release(it.backdrop);
+    }
     it.backdrop?.remove();
     it.backdropClip?.remove();
     ro.unobserve(el);
     io.unobserve(el);
-    el.classList.remove('ilg-glass', 'ilg-sheen', 'ilg-clear', 'ilg-phys', 'ilg-adapted', 'ilg-message-backdrop', 'ilg-message-viewport', 'ilg-bounded-hit', 'ilg-control-surface', 'ilg-control-readable', 'ilg-css-surface', 'ilg-composer-liquid', 'ilg-stable-composer');
+    el.classList.remove('ilg-glass', 'ilg-sheen', 'ilg-clear', 'ilg-phys', 'ilg-adapted', 'ilg-message-backdrop', 'ilg-message-viewport', 'ilg-message-bounded-glass', 'ilg-bounded-hit', 'ilg-control-surface', 'ilg-control-readable', 'ilg-css-surface', 'ilg-composer-liquid', 'ilg-stable-composer');
+    el.classList.remove('ilg-preset-glass', 'ilg-follow-material', 'ilg-lens-refracts-labels');
     if (el.id === 'nonQRFormItems') el.querySelectorAll('[data-ilg-input-tone]').forEach(action => delete action.dataset.ilgInputTone);
     el.style.backdropFilter = '';
     el.style.webkitBackdropFilter = '';
@@ -1850,7 +2068,7 @@ function syncAppearancePanel() {
     document.querySelectorAll('[name="ilg-composer-layout"]').forEach(el => { el.checked = el.value === S.composerLayout; });
     const hint = appearancePanel.querySelector('.ilg-web-style-hint');
     if (hint) hint.textContent = cssGlassActive() ? '通用仿液态玻璃正在使用 CSS 材质；映卿与漾卿的参数会保留。' : S.glassStyle === 'liquid-web'
-        ? (!webStyleEnabled() ? '当前环境暂不支持漾卿，已使用兼容材质。' : iosWallpaperRequested() ? 'iOS 壁纸折射：仅折射壁纸，不包含聊天正文；关闭边缘折射可恢复兼容模糊。' : isIOS ? 'iOS 当前使用兼容模糊；开启边缘折射可尝试壁纸折射。' : !S.refract || !canRefract() ? '当前只用模糊与调色；开启可用的边缘折射后可见弯曲效果。' : '漾卿用于顶栏、输入区与悬浮小球。')
+        ? (!webStyleEnabled() ? '当前环境暂不支持漾卿，已使用兼容材质。' : iosWallpaperRequested() ? 'iOS 壁纸折射：仅折射壁纸，不包含聊天正文；关闭边缘折射可恢复兼容模糊。' : isIOS ? 'iOS 当前使用兼容模糊；开启边缘折射可尝试壁纸折射。' : !S.refract || !canRefract() ? '当前只用模糊与调色；开启可用的边缘折射后可见弯曲效果。' : '漾卿用于顶栏、输入区、双层气泡外层与悬浮小球。')
         : '映卿保留独立弧度；两种材质可随时切换。';
     appearancePanel.querySelector('.ilg-web-presets').hidden = S.glassStyle !== 'liquid-web';
     appearancePanel.querySelectorAll('[name="ilg-web-preset"]').forEach(el => { el.checked = el.value === S.webPreset; });
@@ -2674,7 +2892,7 @@ function sampleCustomWallpaper(url) {
                 const data = g.getImageData(0, 0, 48, 48).data, dark = [], light = [];
                 const linear = v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; };
                 const luminance = (r,g,b) => .2126 * linear(r) + .7152 * linear(g) + .0722 * linear(b);
-                const ink = luminance(43,52,58), pearl = luminance(233,229,220);
+                const ink = luminance(8, 9, 11), pearl = 1; // Select the wallpaper contrast direction.
                 const contrast = (a,b) => (Math.max(a,b) + .05) / (Math.min(a,b) + .05);
                 for (let y=6;y<42;y++) for (let x=8;x<40;x++) {
                     const i=(y*48+x)*4, l=luminance(data[i],data[i+1],data[i+2]);
@@ -2734,6 +2952,8 @@ function followTone() {
 async function applyTone() {
     const request = ++toneRequest, url = wallpaperUrl(), custom = !!url && !onToneWall();
     if(iosWallpaperRequested())iosWallpaper.refresh();
+    lensWallpaper.refresh();
+    messageWallpaper.refresh();
     if (currentWallpaperSample?.url !== url) currentWallpaperSample = null;
     let sampled = null;
     root.classList.toggle('ilg-custom-wallpaper', S.enabled && custom);
@@ -2751,7 +2971,6 @@ async function applyTone() {
     lightBg = nextLight;
     root.classList.toggle('ilg-light', S.enabled && lightBg);
     syncToneBtn();
-    root.style.setProperty('--ilg-control-a', Math.min(.22, .035 + S.tint * .45));
     root.style.setProperty('--ilg-tint', `rgba(255, 255, 255, ${lightBg ? Math.min(.7, S.tint + .08) : S.tint})`);
     const st = document.getElementById('ilg-status');
     if (st) st.textContent = statusText();
@@ -2770,6 +2989,10 @@ sysDark.addEventListener('change', followTone);
 function normalizeChatVeil(value) {
     return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : 45;
 }
+function normalizeBubbleBlur(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULTS.bubbleBlur;
+    return Math.max(0, Math.min(MAX_INNER_GLASS_BLUR, Math.round(value * 2) / 2));
+}
 function normalizeChatFontSize(value) {
     const numeric = Number(value);
     return Number.isFinite(numeric) && numeric > 0 ? Math.min(32, Math.max(12, Math.round(numeric))) : 0;
@@ -2785,6 +3008,7 @@ function applyChatFontSize() {
 
 let glassSettingsRaf = 0;
 function applySurfaceSettings() {
+    root.style.setProperty('--ilg-control-a', Math.min(.22, .035 + S.tint * .45));
     // Keep the first Android glyphs: downloading CJK subsets must not replace visible text.
     root.style.setProperty('--ilg-unified-font', androidHost ? 'system-ui, sans-serif' : '-apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC Variable", "Microsoft YaHei", sans-serif');
     root.style.setProperty('--ilg-panel-filter', `blur(${KIND.panel.blur()}px) saturate(${S.saturate}) brightness(${S.brightness})`);
@@ -2813,7 +3037,24 @@ function queueGlassSettings() {
     });
 }
 
+function applyBubbleBlur() {
+    S.bubbleBlur = normalizeBubbleBlur(S.bubbleBlur);
+    if (S.enabled && S.bubbleStyle === 'double' && S.bubbleBlur > 0) {
+        root.style.setProperty('--ilg-bubble-inner-filter', `blur(${S.bubbleBlur}px)`);
+        root.style.setProperty('--ilg-bubble-inner-blur', `${S.bubbleBlur}px`);
+    } else {
+        root.style.removeProperty('--ilg-bubble-inner-filter');
+        root.style.removeProperty('--ilg-bubble-inner-blur');
+    }
+}
+function applyBubbleStyle() {
+    root.classList.toggle('ilg-bubble-double', S.enabled && S.bubbleStyle === 'double');
+    lensWallpaper.setEnabled(S.enabled && S.refract);
+    messageWallpaper.setEnabled(S.enabled && androidHost && S.bubbleStyle === 'double');
+    applyBubbleBlur();
+}
 function applyRoot() {
+    applyBubbleStyle();
     if (!S.enabled) hideRangeValue();
     if (!S.enabled) {
         interactionDiagnostics.stop('disabled');
@@ -2997,7 +3238,7 @@ function statusText() {
     if (!S.enabled) return '美化已关闭。';
     if (document.body.classList.contains('no-blur')) return '你开了酒馆的“关闭模糊”，所以玻璃和折射都暂停了。';
     if (cssGlassActive()) return '澄卿 · 通用仿液态玻璃：CSS 轻模糊、细亮边与柔和投影；SVG 折射与轮廓贴图已停用。';
-    if (S.glassStyle === 'liquid-web') return '漾卿 · 顶栏与输入区。' + (iosWallpaperRequested() ? (iosWallpaper.status().surfaces>0?'iOS 壁纸折射图层已启用：仅壁纸，不包含聊天正文；实际位移仍需真机确认。':iosWallpaper.status().reason==='loading-wallpaper'?'iOS 壁纸图层准备中，暂用兼容模糊。':iosWallpaper.status().reason==='image-unavailable'?'iOS 壁纸图层加载失败，已保留兼容模糊。':'iOS 壁纸折射尚未就绪，暂用兼容模糊。') : isIOS ? 'iOS 使用模糊与光感，不宣称真实折射。' : S.refract && canRefract() ? '已请求弯曲背景折射。' : '当前使用模糊与光感。');
+    if (S.glassStyle === 'liquid-web') return '漾卿 · 顶栏、输入区与双层气泡外层。' + (iosWallpaperRequested() ? (iosWallpaper.status().surfaces>0?'iOS 壁纸折射图层已启用：仅壁纸，不包含聊天正文；实际位移仍需真机确认。':iosWallpaper.status().reason==='loading-wallpaper'?'iOS 壁纸图层准备中，暂用兼容模糊。':iosWallpaper.status().reason==='image-unavailable'?'iOS 壁纸图层加载失败，已保留兼容模糊。':'iOS 壁纸折射尚未就绪，暂用兼容模糊。') : isIOS ? 'iOS 使用模糊与光感，不宣称真实折射。' : S.refract && canRefract() ? '已请求弯曲背景折射。' : '当前使用模糊与光感。');
     if (iosMaterialActive()) return 'iOS 兼容玻璃：系统模糊与边缘光感已启用，此模式不包含真实背景折射。';
     if (!S.refract) return '边缘折射已关闭，现在只有模糊。';
     if (isIOS && iosTrialRequested()) return 'iOS SVG 折射实验已请求；不代表背景位移已显示，请对比画面确认。关闭实验开关即可恢复模糊。';
@@ -3018,11 +3259,17 @@ function viewportDiagnostic() {
     const rect=id=>{const el=document.getElementById(id);if(!el)return null;const r=el.getBoundingClientRect();return{x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)};};
     const paths={},surfaces=[];let large=0,bounded=0;
     for(const [el,it] of items){const path=it.renderPath||'pending';paths[path]=(paths[path]||0)+1;if(it.fallbackReason==='large-android-message'||it.fallbackReason==='large-webview-message')large++;
-        if(it.backdropClip&&innerWidth>=600)bounded++;
-        if(surfaces.length<3&&it.visible&&el.matches('.mes')){const r=el.getBoundingClientRect(),b=(it.backdrop||el).getBoundingClientRect();surfaces.push({width:Math.round(r.width),height:Math.round(r.height),backdropWidth:Math.round(b.width),backdropHeight:Math.round(b.height),boundedBackdrop:!!it.backdropClip&&innerWidth>=600,path,fallbackReason:it.fallbackReason||''});}}
+        if (it.backdropClip && (innerWidth >= 600 || el.classList.contains('ilg-message-bounded-glass'))) bounded++;
+        if (surfaces.length < 3 && it.visible && el.matches('.mes')) {
+            const r = el.getBoundingClientRect(), b = (it.backdrop || el).getBoundingClientRect();
+            const boundedBackdrop = !!it.backdropClip && getComputedStyle(it.backdropClip).display !== 'contents';
+            const rim = it.backdrop?.querySelector(':scope > .ilg-message-wallpaper-rim:not([hidden])');
+            surfaces.push({width:Math.round(r.width),height:Math.round(r.height),backdropWidth:Math.round(b.width),backdropHeight:Math.round(b.height),boundedBackdrop,wallpaperLayer:!!it.backdrop?.classList.contains('ilg-message-wallpaper-host'),wallpaperRim:!!rim,wallpaperRimMode:rim?'physical-displacement':'none',path,fallbackReason:it.fallbackReason||''});
+        }
+    }
     return{layout:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},visual:vv?{width:vv.width,height:vv.height,offsetTop:vv.offsetTop,offsetLeft:vv.offsetLeft,scale:vv.scale}:null,
         composerFocused:document.activeElement===document.getElementById('send_textarea'),keyboard:keyboard.status(),chat:{scrollTop:chatEl.scrollTop,scrollHeight:chatEl.scrollHeight,clientHeight:chatEl.clientHeight,readingAnchor:readingAnchor.status()},composer:rect('nonQRFormItems'),form:rect('form_sheld'),ball:{shown:S.enabled&&S.floatBall,keyboardHidden:root.classList.contains('ilg-kb-open'),rect:rect('ilg-ball')},
-        rendering:{iosCompatible:iosMaterialActive(),engineRequested:S.engine,largeWebViewMessages:large,largeAndroidMessages:large,boundedMessageBackdrops:bounded,paths,surfaces},
+        rendering:{iosCompatible:iosMaterialActive(),engineRequested:S.engine,largeWebViewMessages:large,largeAndroidMessages:large,boundedMessageBackdrops:bounded,messageWallpaper:messageWallpaper.status(),paths,surfaces},
         typography:{mode:!S.enabled||!S.font?'host':androidHost?'system':'unified',status:document.fonts?.status||'unavailable',...fontActivity},
         appearance:{requested:S.tone,actual:appearanceMode(),lightThumbnail:!!wallThumb('light'),darkThumbnail:!!wallThumb('dark'),customThumbnail:!!customWallThumb(),chatBackgroundLocked:chatBgLocked(),lastAction:lastAppearanceAction},
         wallpapers:bundledWallpapers.status(),wallpaperRefraction:iosWallpaper.status(),workers:{reflections:reflections.status(),ball:((({mode,reason,suspended,pending,failures})=>({mode,reason,suspended,pending,failures}))(ballGlass.status()))},lighting:lighting.status(),captureNote:'Frame intervals describe page callbacks, not display flicker detection'};
@@ -3224,16 +3471,28 @@ function buildPanel() {
       </select></div>
     <div id="ilg-ios-material-setting" hidden><label class="checkbox_label" for="ilg-opt-iosMaterial"><input type="checkbox" id="ilg-opt-iosMaterial"><span>iOS 兼容玻璃（推荐）</span></label><p class="ilg-hint">为顶栏、输入框与楼层提示添加边缘光感，使用系统模糊，不依赖 SVG 折射。关闭可恢复基础模糊。</p></div>
     ${TOGGLES.filter(([k]) => k !== 'iosSvgTrial' && k !== 'iosMaterial').map(([k, label]) => `<label class="checkbox_label" for="ilg-opt-${k}"><input type="checkbox" id="ilg-opt-${k}"><span>${label}</span></label>`).join('')}
+    <div class="ilg-row"><label for="ilg-opt-bubbleStyle"><span>聊天气泡</span></label>
+      <select id="ilg-opt-bubbleStyle" class="text_pole" aria-describedby="ilg-bubble-style-hint">
+        <option value="classic">经典气泡</option>
+        <option value="double">双层玻璃</option>
+      </select>
+      <p class="ilg-hint" id="ilg-bubble-style-hint">仅在酒馆的「气泡」聊天样式下生效。双层玻璃外层跟随顶栏与输入区材质，内层仅叠加模糊。</p>
+    </div>
     <div class="ilg-row"><label for="ilg-opt-chatBackground"><span>聊天背景</span></label>
       <select id="ilg-opt-chatBackground" class="text_pole" aria-describedby="ilg-chat-background-hint">
         <option value="glass">柔光玻璃（阅读滤镜）</option>
         <option value="transparent">透明玻璃（保留边缘与圆角）</option>
       </select>
-      <p class="ilg-hint" id="ilg-chat-background-hint">柔光档只在每条消息框内柔化背景，框外壁纸保持原样；透明档保留原图与玻璃边缘。卡片按原样显示。</p>
+      <p class="ilg-hint" id="ilg-chat-background-hint">适用于经典气泡和保留原有外框的自定义卡片，不改变框外壁纸。</p>
     </div>
     <div class="ilg-row ilg-reading-filter-row">
       <label for="ilg-opt-chatVeil"><span>消息背景滤镜强度</span><output id="ilg-opt-chatVeil-v" for="ilg-opt-chatVeil">45%</output></label>
       <input type="range" id="ilg-opt-chatVeil" min="0" max="100" step="1" aria-describedby="ilg-chat-background-hint">
+    </div>
+    <div class="ilg-row ilg-reading-filter-row">
+      <label for="ilg-opt-bubbleBlur"><span>内层玻璃模糊</span><output id="ilg-opt-bubbleBlur-v" for="ilg-opt-bubbleBlur"></output></label>
+      <input type="range" id="ilg-opt-bubbleBlur" min="0" max="${MAX_INNER_GLASS_BLUR}" step="0.5" aria-describedby="ilg-bubble-blur-hint">
+      <p class="ilg-hint" id="ilg-bubble-blur-hint">只调整内层模糊，不加底色。外层仍跟随顶栏与输入区，0 为关闭内层模糊。</p>
     </div>
     <div class="ilg-row">
       <button type="button" id="ilg-card-report-copy" class="menu_button">复制卡片显示诊断</button>
@@ -3399,21 +3658,48 @@ function buildPanel() {
         saveChatFont(Math.min(32, Math.max(12, Math.round(value))));
     });
     document.getElementById('ilg-chat-font-reset').addEventListener('click', () => saveChatFont(0));
+    const classicBackground = document.getElementById('ilg-opt-chatBackground');
+    const classicBackgroundHint = document.getElementById('ilg-chat-background-hint');
     const veilRange = document.getElementById('ilg-opt-chatVeil');
+    const bubbleBlurRange = document.getElementById('ilg-opt-bubbleBlur');
+    const bubbleBlurOutput = document.getElementById('ilg-opt-bubbleBlur-v');
     const syncChatVeil = () => {
         veilRange.value = S.chatVeil;
         document.getElementById('ilg-opt-chatVeil-v').textContent = S.chatVeil + '%';
         veilRange.setAttribute('aria-valuetext', S.chatVeil === 0 ? '关闭背景滤镜' : S.chatVeil + '%');
-        veilRange.disabled = S.chatBackground === 'transparent';
+        veilRange.disabled = S.bubbleStyle === 'double' || S.chatBackground === 'transparent';
         veilRange.closest('.ilg-row').hidden = veilRange.disabled;
     };
     veilRange.addEventListener('input', () => {
         S.chatVeil = normalizeChatVeil(Number(veilRange.value));
         applySurfaceSettings(); syncChatVeil(); scheduleAdapt(); ctx.saveSettingsDebounced();
     });
-    const sync = () => {
+    const syncBubbleBlur = () => {
+        bubbleBlurRange.value = S.bubbleBlur;
+        bubbleBlurOutput.textContent = S.bubbleBlur + ' px';
+        bubbleBlurRange.setAttribute('aria-valuetext', S.bubbleBlur === 0 ? '关闭内层模糊' : bubbleBlurOutput.textContent);
+        paintRange(bubbleBlurRange);
+    };
+    const syncBubbleBackground = () => {
+        const double = S.bubbleStyle === 'double';
+        classicBackground.closest('.ilg-row').hidden = double;
+        classicBackground.disabled = double;
+        classicBackgroundHint.hidden = double;
+        bubbleBlurRange.closest('.ilg-row').hidden = !double;
+        bubbleBlurRange.disabled = !double;
         syncChatVeil();
+        syncBubbleBlur();
+    };
+    bubbleBlurRange.addEventListener('input', () => {
+        S.bubbleBlur = Number(bubbleBlurRange.value);
+        applyBubbleBlur();
+        syncBubbleBlur();
+        ctx.saveSettingsDebounced();
+    });
+    const sync = () => {
+        syncBubbleBackground();
         syncChatFont();
+        document.getElementById('ilg-opt-bubbleStyle').value = S.bubbleStyle;
         document.getElementById('ilg-opt-chatBackground').value = S.chatBackground;
         TOGGLES.forEach(([k]) => { document.getElementById(`ilg-opt-${k}`).checked = !!S[k]; });
         // 小球关着时，吸边 / 融合两个子开关变灰
@@ -3452,6 +3738,28 @@ function buildPanel() {
         studioUI?.sync();
         syncSavedAppearance();
     };
+    document.getElementById('ilg-opt-bubbleStyle').addEventListener('change', e => {
+        const choice = e.target.value;
+        if (choice !== 'classic' && choice !== 'double') { e.target.value = S.bubbleStyle; return; }
+        if (S.bubbleStyle === choice) return;
+        const activeBubbleLayout = S.enabled && document.body.matches('body.bubblechat:not(.waifuMode, .no-blur)')
+            && !matchMedia('(forced-colors: active)').matches;
+        const keepBottom = activeBubbleLayout && !externalScrollControl(chatEl)
+            && ctx.powerUserSettings?.auto_scroll_chat_to_bottom
+            && chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < 8;
+        if (activeBubbleLayout) readingAnchor.capture();
+        S.bubbleStyle = choice;
+        applyBubbleStyle();
+        syncBubbleBackground();
+        if (activeBubbleLayout) {
+            if (keepBottom) chatEl.scrollTop = chatEl.scrollHeight;
+            else readingAnchor.restore();
+            requestAnimationFrame(() => {
+                if (S.enabled) paintMany([...visibleItems].filter(el => items.get(el)?.kind === 'mes'), 'bubble-style');
+            });
+        }
+        ctx.saveSettingsDebounced();
+    });
     document.getElementById('ilg-opt-chatBackground').addEventListener('change', e => {
         if (!['glass', 'transparent'].includes(e.target.value)) { sync(); return; }
         S.chatBackground = e.target.value;
@@ -3590,14 +3898,25 @@ function applyTopTone(el, appearance) {
 }
 function topIconTones(bars, lumAt) {
     const result = [], noBlur = document.body.classList.contains('no-blur');
-    for (const bar of bars) for (const wrapper of bar?.icons || []) {
-        const icon = wrapper.querySelector('.drawer-icon'); if (!icon) continue;
-        const r = icon.getBoundingClientRect();
-        if (!r.width || !r.height) { result.push({el:wrapper,top:null}); continue; }
-        if (noBlur) { result.push({el:wrapper,top:{tone:lightBg?'dark':'light'}}); continue; }
-        const colors = []; let sum = 0, count = 0;
-        for (const f of [.3,.7]) { const l = lumAt(r.left+r.width*f,r.top+r.height*.5,bar,c=>colors.push(c)); if (l !== null) {sum+=l;count++;} }
-        result.push({el:wrapper,top:count?topTone(sum/count,wrapper.dataset.ilgTopTone,colors):null});
+    for (const bar of bars) {
+        const visible = [], colors = [];
+        let sum = 0, count = 0;
+        for (const wrapper of bar?.icons || []) {
+            const icon = wrapper.querySelector('.drawer-icon');
+            if (!icon) continue;
+            const r = icon.getBoundingClientRect();
+            if (!r.width || !r.height) { result.push({el:wrapper,top:null}); continue; }
+            visible.push(wrapper);
+            if (noBlur) continue;
+            for (const x of [.3, .7]) {
+                const sample = lumAt(r.left + r.width * x, r.top + r.height * .5, bar, c => colors.push(c));
+                if (sample !== null) { sum += sample; count++; }
+            }
+        }
+        // One ink per glass island. Keep sampling the area behind each visible icon.
+        const top = noBlur ? {tone:lightBg ? 'dark' : 'light'}
+            : count ? topTone(sum / count, visible[0]?.dataset.ilgTopTone, colors) : null;
+        for (const el of visible) result.push({el, top});
     }
     return result;
 }
@@ -3693,7 +4012,7 @@ function adaptBar(bar, lumAt) {
 }
 // Each input action reads its own backdrop: a bright card in the text area must
 // not turn icons over dark wallpaper dark as well. Unknown pixels use the page tone.
-const INPUT_ACTIONS = '#leftSendForm > div, #rightSendForm > div:not(#mes_stop):not(.mes_stop):not(.stscript_btn)';
+const INPUT_ACTIONS = '#leftSendForm > div, #rightSendForm > :is(#mes_stop, div:not(.mes_stop, .stscript_btn))';
 function inputActionTones(bar, lumAt) {
     if (!bar) return [];
     return [...bar.querySelectorAll(INPUT_ACTIONS)].map(el => {
@@ -4131,7 +4450,7 @@ function cardDisplayReport({includeCapture=true}={}) {
         bundledWallpapers: bundledWallpapers.status(),
         viewport: [innerWidth, innerHeight, devicePixelRatio],
         userAgent: navigator.userAgent,
-        enabled: !!S.enabled, chatBackground: S.chatBackground, chatVeil: S.chatVeil,
+        enabled: !!S.enabled, bubbleStyle: S.bubbleStyle, bubbleBlur: S.bubbleBlur, chatBackground: S.chatBackground, chatVeil: S.chatVeil,
         compatibilityMode: S.compatibilityMode, engine: S.engine, engineNames: ENGINE_NAMES,
         bubble: document.body.classList.contains('bubblechat'), noBlur: document.body.classList.contains('no-blur'),
         messageCount: messages.length, sampledMessages: details,
@@ -4177,18 +4496,40 @@ function applyCardMarkers(texts) {
     // Read one whole level, then write its markers. Children still see their
     // parent's resolved colors, without forcing style/layout once per card.
     const light = root.classList.contains('ilg-light');
-    const messages = texts.map(text => ({ message: text.closest('.mes'), fixedOverlay: false, cardRenderer: false }));
-    let level = texts.map((text, i) => ({ parent: text, base: light ? 0.95 : 0.08, state: messages[i] }));
+    const messages = texts.map(text => ({
+        message: text.closest('.mes'), fixedOverlay: false, cardRenderer: false,
+        inlineFrame: false, messageProse: false, inlineStatus: false, unboundedRenderer: false,
+    }));
+    // Hosts can emit prose as text + <br> siblings of a status panel, with no <p>.
+    // Read direct text only: labels inside authored/interactive children are not story text.
+    const directProse = el => [...el.childNodes].some(node => node.nodeType === 3 && /[\p{L}\p{N}]/u.test(node.nodeValue));
+    texts.forEach((text,i) => {
+        if (!text.closest('[data-nvwa-style="author"]') && text.getClientRects().length && directProse(text)) messages[i].messageProse = true;
+    });
+    let level = texts.map((parent, i) => ({ parent, base: light ? 0.95 : 0.08, state: messages[i], inFlow: true, anchor: null, insideCard: false }));
     while (level.length) {
         const updates = [], next = [];
-        for (const { parent, base, state } of level) for (const k of parent.children) {
+        for (const { parent, base, state, inFlow, anchor, insideCard } of level) for (const k of parent.children) {
             const cs = getComputedStyle(k);
             const visible = cs.display !== 'none' && cs.visibility !== 'hidden';
+            const staysInFlow = inFlow && (cs.position === 'static' || cs.position === 'relative');
             if (cs.position === 'fixed' && visible && k.getClientRects().length) state.fixedOverlay = true;
             const frame = k.matches('iframe');
             if (frame && visible) {
-                const { width, height } = k.getBoundingClientRect();
-                if (width > 0 && height > 0) state.cardRenderer = true;
+                const rect = k.getBoundingClientRect();
+                if (rect.width > 0 && rect.height > 0) {
+                    state.cardRenderer = true;
+                    if (cs.position !== 'absolute' && cs.position !== 'fixed') state.inlineFrame = true;
+                    // A positioned frame is inline only when a message-local
+                    // wrapper in the flow reserves all of its space.
+                    const bounds = cs.position === 'absolute' && inFlow && anchor && k.offsetParent === anchor
+                        ? anchor.getBoundingClientRect() : null;
+                    const bounded = bounds && bounds.width > 0 && bounds.height > 0
+                        && rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1
+                        && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
+                    if (bounded) state.inlineStatus = true;
+                    else if (!staysInFlow) state.unboundedRenderer = true;
+                }
             }
             if (k.matches('img, video, svg, canvas, q, em, i, b, strong, br')) continue;
             const c = blockBg(k, cs);
@@ -4197,10 +4538,28 @@ function applyCardMarkers(texts) {
             // A pseudo-element may provide the apparent color. It alone does
             // not opt ordinary paragraphs into the separate glass path.
             const surface = frame || renderer || (panel && !!cardColors(k, cs).best);
-            if (renderer && visible && k.getClientRects().length) state.cardRenderer = true;
+            // Presets can wrap or color the story paragraphs. Only prose outside
+            // a self-rendered panel counts; do not change its typography marker.
+            if (!state.messageProse && !insideCard && staysInFlow && visible && !surface && !c
+                && cs.backgroundImage === 'none' && (k.classList.contains('ilg-type-prose')
+                    || (k.matches('p, ul, ol, blockquote') && !k.querySelector(CARD_RENDERER_CANDIDATES))
+                    || (k.matches('div,section,article,span') && !k.closest('[data-nvwa-style="author"]')
+                        && directProse(k) && !k.querySelector(CARD_RENDERER_CANDIDATES)))
+                && k.textContent.trim() && k.getClientRects().length) state.messageProse = true;
+            if (renderer && visible && k.getClientRects().length) {
+                state.cardRenderer = true;
+                if (!frame) {
+                    if (staysInFlow) state.inlineStatus = true;
+                    else state.unboundedRenderer = true;
+                }
+            }
             const lum = c ? lumOf(c) * c.a + base * (1 - c.a) : base;
             updates.push({ element: k, surface, lit: !!c && lum > 0.62 && !light, dim: !!c && lum < 0.38 && light });
-            if (k.children.length) next.push({ parent: k, base: lum, state });
+            if (k.children.length) next.push({
+                parent: k, base: lum, state, inFlow: staysInFlow,
+                anchor: staysInFlow && cs.position === 'relative' ? k : anchor,
+                insideCard: insideCard || surface || k.matches('details, dialog, [data-nvwa-style="author"]'),
+            });
         }
         for (const { element, surface, lit, dim } of updates) {
             element.classList.toggle('ilg-card-surface', surface);
@@ -4213,10 +4572,14 @@ function applyCardMarkers(texts) {
         level = next;
     }
     const repaint = [];
-    for (const { message, fixedOverlay, cardRenderer } of messages) {
-        if (!message || (message.classList.contains('ilg-content-overlay') === fixedOverlay && message.classList.contains('ilg-card-renderer') === cardRenderer)) continue;
+    for (const { message, fixedOverlay, cardRenderer, inlineFrame, messageProse, inlineStatus, unboundedRenderer } of messages) {
+        const inlineCard = !fixedOverlay && (inlineFrame || (messageProse && inlineStatus && !unboundedRenderer));
+        if (!message || (message.classList.contains('ilg-content-overlay') === fixedOverlay
+            && message.classList.contains('ilg-card-renderer') === cardRenderer
+            && message.classList.contains('ilg-inline-card') === inlineCard)) continue;
         message.classList.toggle('ilg-content-overlay', fixedOverlay);
         message.classList.toggle('ilg-card-renderer', cardRenderer);
+        message.classList.toggle('ilg-inline-card', inlineCard);
         repaint.push(message);
     }
     return repaint;
@@ -4493,5 +4856,9 @@ ctx.eventSource.on(ctx.eventTypes.CHAT_CHANGED, () => {
 onViewportChange(v => { if (v.widthChanged) repaintAll(); });
 ['bg1', 'bg_custom'].forEach(id => {
     const el = document.getElementById(id);
-    if (el) new MutationObserver(() => S.enabled && applyTone()).observe(el, { attributes: true, attributeFilter: ['style'] });
+    if (!el) return;
+    new MutationObserver(() => S.enabled && applyTone()).observe(el, { attributes: true, attributeFilter: ['style'] });
+    if (androidHost) el.addEventListener('transitionend', event => {
+        if (event.propertyName === 'opacity' || event.propertyName === 'background-image') { messageWallpaper.refresh(); lensWallpaper.refresh(); }
+    });
 });

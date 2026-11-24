@@ -52,7 +52,7 @@ const foreignAuthored=contentPopup(true,null,true);assert(ownsStyle(foreignAutho
 passed.push('Other registered authored popups keep their shell; explicitly supported NVWA roots retain glass');
 const scopedRules=[...css.matchAll(/([^{}]+)\{[^{}]*\}/g)].filter(m=>/#nvwa-(panel|memory)/.test(m[1]));
 assert(scopedRules.length>=7);
-assert(scopedRules.every(m=>m[1].trim().startsWith('html.ilg')&&m[1].includes('dialog.popup.ilg-adapted > .popup-body > .popup-content > ')));
+assert(scopedRules.every(m=>m[1].trim().startsWith('html.ilg')&&/dialog\.popup\.ilg-adapted(?:\.ilg-(?:preset-glass|follow-material))? > \.popup-body > \.popup-content > /.test(m[1])));
 assert(!source.includes("track(tabbar,"), 'Compatible tabbars share their registered popup shell instead of owning a second filter');
 assert(css.includes('    backdrop-filter: none;'), 'Shared tabbar material must not add another backdrop filter');
 assert(source.includes("'ilg-phys', 'ilg-adapted'"));
@@ -70,13 +70,15 @@ const blurSettings={barBlur:.25,mesBlur:.5,panelBlur:1.5,panelRead:false,chatBac
 const blurKinds=vm.runInNewContext('('+material+')',{S:blurSettings});
 const composerSource=source.match(/const composerGlassSurface = el =>[^]*?;\n/)[0];
 const getSurfaceBlur=vm.runInNewContext(composerSource+surfaceBlurSource+';surfaceBlur',{S:blurSettings,KIND:blurKinds,HOST_MENU_SEL:menuSelector,controlReadable:()=>false});
-const surface=(menu=false,quick=false,authored=false)=>({matches(selector){return selector===menuSelector?menu:selector==='#form_sheld #qr--bar'?quick:false;},closest(){return authored?{}:null;}});
-assert.equal(getSurfaceBlur({kind:'panel'},surface(true)),6);
+const surface=(menu=false,quick=false,authored=false)=>({classList:{contains:()=>false},matches(selector){return selector===menuSelector?menu:selector==='#form_sheld #qr--bar'?quick:false;},closest(){return authored?{}:null;}});
+assert.equal(getSurfaceBlur({kind:'panel'},surface(true)),10);
 assert.equal(getSurfaceBlur({kind:'panel'},surface(false)),1.5);
 assert.equal(getSurfaceBlur({kind:'clearPanel'},surface(false)),1.25);
+assert.equal(getSurfaceBlur({kind:'clearPanel',followMaterial:true},surface()),.25);
+assert.equal(getSurfaceBlur({kind:'panel',followMaterial:true},surface(true)),8);
 assert.equal(getSurfaceBlur({kind:'panel'},surface(false,true)),6);
 assert.equal(getSurfaceBlur({kind:'panel'},surface(false,true,true)),1.5);
 blurSettings.qrFold=false;assert.equal(getSurfaceBlur({kind:'panel'},surface(false,true)),1.5);
-blurSettings.panelBlur=18;assert.equal(getSurfaceBlur({kind:'panel'},surface(true)),6);assert.equal(getSurfaceBlur({kind:'panel'},surface()),18);
+blurSettings.panelBlur=18;assert.equal(getSurfaceBlur({kind:'panel'},surface(true)),10);assert.equal(getSurfaceBlur({kind:'panel'},surface()),18);
 passed.push('Native composer menus and the owned folded quick tray use a stable liquid-glass blur; other panels, authored quick bars and explicit NVWA material retain their settings');
 console.log(JSON.stringify({passed},null,2));

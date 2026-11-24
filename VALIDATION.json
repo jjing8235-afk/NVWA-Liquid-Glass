@@ -1,6 +1,45 @@
 {
-  "currentVersion": "2.0.7",
-  "currentDisplayVersion": "2.0.7",
+  "currentVersion": "2.0.10",
+  "currentDisplayVersion": "2.0.10",
+  "verification2_0_10": {
+    "version": "2.0.10",
+    "preparedDate": "2026-11-24",
+    "formalBase": "0a0fa2066ce27776ff9c7f3d061dd5e8fe5e0337",
+    "testSource": "a13716a60fab217b80bfd15bf1c69c90fbad7190",
+    "manifestAndSyntax": "passed",
+    "rootModulesChecked": 36,
+    "offlineRegressions": [
+      "mobile-performance",
+      "popup-material",
+      "popup-boundary",
+      "ball-drag",
+      "tt-compat",
+      "reading-anchor-scroll-budget"
+    ],
+    "isolatedSillyTavern": {
+      "browser": "desktop Edge",
+      "workbenchVersion": "2.0.10",
+      "plusTabs": "passed",
+      "chatMessages": 160,
+      "wheelPositions": [
+        0,
+        720,
+        0
+      ],
+      "pageErrors": 0
+    },
+    "baiBaiBrowserRegression": "passed",
+    "testSourceMeasurements": {
+      "desktopPhysicalPanels": 11,
+      "medianMapMsBefore": 5.75,
+      "medianMapMsAfter": 0.8,
+      "exactDisplacementAndNormalMapPairs": 460,
+      "chatFrameP95MsDark": 12.4,
+      "chatFrameP95MsLight": 12.5,
+      "chatSamePositionPixels": "identical"
+    },
+    "scope": "Desktop and synthetic compatibility checks. No physical-device acceptance of this package."
+  },
   "verification2_0_7": {
     "version": "2.0.7",
     "date": "2026-11-21",
