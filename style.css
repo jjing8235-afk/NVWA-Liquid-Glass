@@ -6203,3 +6203,35 @@ html.ilg body #form_sheld #send_form #nonQRFormItems :is(#send_but,#mes_stop)[ar
 html.ilg body.noShadows #form_sheld #send_form #nonQRFormItems :is(#send_but,#mes_stop) { box-shadow:none; }
 @media(prefers-reduced-motion:reduce) { html.ilg body #form_sheld #send_form #nonQRFormItems :is(#send_but,#mes_stop) { transition:none; } }
 html.ilg body.reduced-motion #form_sheld #send_form #nonQRFormItems :is(#send_but,#mes_stop) { transition:none; }
+
+/* Chat Top Bar owns these in-flow rows. Reserve the fixed NVWA header above the
+   first row, not inside #chat, where the extra space would scroll away. */
+html.ilg.ilg-float body:not(.movingUI) #sheld > #extensionTopBar:not([hidden]) {
+    margin-block-start: calc(var(--topBarBlockSize) + var(--ilg-gap) * 2);
+}
+html.ilg.ilg-float body:not(.movingUI) #sheld:has(> #extensionTopBar:not([hidden])) > #chat {
+    --ilg-chat-top-space: 0px;
+    padding-top: 0;
+    scroll-padding-top: 0;
+}
+/* Keep the add-on legible in the native WebView without a second live blur
+   layer while the host changes the viewport. Leave its controls and sidebar alone. */
+html.ilg.ilg-tt-mobile body #sheld > :is(#extensionTopBar, #extensionConnectionProfiles) {
+    background-color: rgba(26, 28, 39, .88);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+html.ilg.ilg-tt-mobile.ilg-light body #sheld > :is(#extensionTopBar, #extensionConnectionProfiles) {
+    --SmartThemeBodyColor: #1c1e26;
+    color: var(--SmartThemeBodyColor);
+    background-color: rgba(248, 249, 252, .91);
+}
+/* The floating composer does not participate in a message edit. Hide it
+   without a reflow and give the native keyboard time to close before showing it. */
+html.ilg.ilg-tt-mobile.ilg-float body #form_sheld {
+    transition: visibility 0s .25s;
+}
+html.ilg.ilg-tt-mobile.ilg-float body:has(#chat #curEditTextarea.edit_textarea) #form_sheld {
+    visibility: hidden;
+    transition-delay: 0s;
+}

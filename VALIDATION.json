@@ -38,6 +38,17 @@
       "chatFrameP95MsLight": 12.5,
       "chatSamePositionPixels": "identical"
     },
+    "topInfoBarCompatibility": {
+      "date": "2026-11-27",
+      "candidateBase": "f781450b1e507c956ae9a5c3aebc6823563b5b65",
+      "topInfoBarCommit": "8d6551b59bac7d0c301a646680b95945005e8c00",
+      "host": "SillyTavern 1.19.1, isolated profile, desktop Edge",
+      "suite": "dev/verify/top-info-bar-host-browser.mjs",
+      "browserCases": ["TT Android + TopInfoBar", "TT Android only", "TT iOS marker + TopInfoBar", "ST mobile + TopInfoBar", "ST desktop + TopInfoBar"],
+      "checks": ["toolbar clear of fixed navigation", "connection profiles in flow", "editor focus and viewport resize", "TT composer hidden while editing and during close", "composer restored after closing"],
+      "baselineFailure": "TopInfoBar starts at y=0, overlapping navigation ending at y=43 in the Android TT fixture.",
+      "nativeTTAcceptance": "pending; platform markers and viewport resizing are emulated, not native keyboard or GPU rendering"
+    },
     "scope": "Desktop and synthetic compatibility checks. No physical-device acceptance of this package."
   },
   "verification2_0_7": {

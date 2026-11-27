@@ -3077,6 +3077,8 @@ function applyRoot() {
     iosWallpaper.setEnabled(iosWallpaperRequested());
     reflections.setEnabled(S.enabled && !cssGlassActive());
     syncMobileTilt();
+    const ttPlatform = window.__TAURITAVERN_HOST__?.platform;
+    root.classList.toggle('ilg-tt-mobile', S.enabled && (ttPlatform === 'android' || ttPlatform === 'ios'));
     root.classList.toggle('ilg-ios-experiment', S.enabled && isIOS);
     root.classList.toggle('ilg-ios-material', S.enabled && iosBlurEligible && S.iosMaterial === true && !(S.refract && canRefract()));
     root.classList.toggle('ilg-indent', S.enabled && !!S.firstLineIndent);
