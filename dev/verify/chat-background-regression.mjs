@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
+import {largeWebViewMessage} from '../../surface-policy.js';
 import assert from 'node:assert/strict';
 
 const source = fs.readFileSync(new URL('../../index.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -91,6 +92,30 @@ function element(classes = []) {
     };
     return node;
 }
+// iPhone TT 402 x 778 @3: only the oversized, unprotected classic glass is bounded.
+{
+    const el = element(), it = {}, S = {bubbleStyle:'classic',glassStyle:'original'};
+    let compatible = true, protectedRow = false, clip = true;
+    el.matches = () => protectedRow;
+    const release = () => {};
+    const surface = vm.runInNewContext(bodyOf('messageSurface') + ';messageSurface', {
+        S, isIOS:true, androidHost:false, devicePixelRatio:3, largeWebViewMessage,
+        iosMaterialActive:()=>compatible, CSS:{supports:()=>clip}, matchMedia:()=>({matches:false}),
+        document:{body:{matches:()=>true},createElement:()=>element()}, webGlass:{release},messageWallpaper:{release},
+    });
+    const long = {w:400,h:2845};
+    const plane = surface(el,it,long);
+    assert.notEqual(plane,el);assert.equal(plane.parentElement,it.backdropClip);
+    assert.equal(surface(el,it,long),plane);assert.equal(el.children.length,1);
+    assert.equal(surface(el,it,{w:344,h:161}),el);assert.equal(el.children.length,0);
+    assert(!el.classList.contains('ilg-ios-classic-clip'));
+    compatible=false;assert.equal(surface(el,it,long),el);compatible=true;
+    protectedRow=true;assert.equal(surface(el,it,long),el);protectedRow=false;
+    clip=false;assert.equal(surface(el,it,long),el);clip=true;
+    S.bubbleStyle='double';surface(el,it,{...long,bubbleReading:true});
+    assert.equal(it.backdropClip,null);assert.equal(it.backdrop.parentElement,el);
+}
+
 let cases = 0;
 for (const mode of ['glass', 'transparent']) {
     for (const kind of ['plain', 'card', 'overlay']) {

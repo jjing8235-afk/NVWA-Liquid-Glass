@@ -167,7 +167,92 @@ export function createComposerTools({root, attachLens, detachLens, moveLens}) {
             event.stopImmediatePropagation();
         },true);
     }
+    // Keep the host's groups and event targets intact. Only the search UI and
+    // the filter marker belong to NVWA; never change a reply's hidden/display.
+    let quickSearch = null;
+    const normalize = text => text.normalize('NFKC').toLowerCase().trim();
+    function createQuickSearch(panel) {
+        const row = doc.createElement('div');
+        row.className = 'ilg-quick-search';
+        row.setAttribute('role', 'search');
+        const input = doc.createElement('input');
+        input.type = 'search';
+        input.placeholder = '搜索快捷项';
+        input.setAttribute('aria-label', input.placeholder);
+        input.autocomplete = 'off';
+        input.enterKeyHint = 'search';
+        input.spellcheck = false;
+        const count = doc.createElement('span');
+        count.setAttribute('role', 'status');
+        const clear = doc.createElement('button');
+        clear.type = 'button';
+        clear.setAttribute('aria-label', '清空搜索');
+        const empty = doc.createElement('div');
+        empty.className = 'ilg-quick-empty';
+        row.append(input, count, clear);
+        let entries = [];
+        function filter() {
+            const words = normalize(input.value).split(/\s+/);
+            let matches = 0;
+            for (const {button, name} of entries) {
+                const show = words.every(word => name.includes(word));
+                button.classList.toggle('ilg-quick-miss', !show);
+                if (show) matches++;
+            }
+            const total = entries.length;
+            const searching = !!input.value;
+            const label = searching ? `${matches} / ${total}` : `${total} 项`;
+            if (count.textContent !== label) count.textContent = label;
+            clear.hidden = !searching;
+            row.hidden = total < 10 && !searching && doc.activeElement !== input;
+            panel.classList.toggle('ilg-quick-many', !row.hidden);
+            empty.hidden = matches > 0 || !!panel.querySelector('#catgod-oracle-qrbar, [data-nvwa-style="author"]');
+            const message = searching ? '没有匹配的快捷项' : '暂无快捷项';
+            if (empty.textContent !== message) empty.textContent = message;
+        }
+        function reset() {
+            input.value = '';
+            filter();
+            panel.scrollTop = 0;
+        }
+        input.addEventListener('input', event => {
+            // Local search, not a composer edit. Avoid the host's delegated form
+            // and slider handlers without intercepting any native reply events.
+            event.stopPropagation();
+            filter(); panel.scrollTop = 0;
+        });
+        input.addEventListener('keydown', event => {
+            // This field lives in the native send form, not a separate form.
+            event.stopPropagation();
+            if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
+                event.preventDefault();
+                input.blur();
+            }
+        });
+        clear.addEventListener('click', () => { input.focus({preventScroll:true}); reset(); });
+        function refreshEntries(tabs) {
+            if (row.parentElement !== panel || empty.parentElement !== panel) tabs.after(row, empty);
+            const buttons = [...panel.querySelectorAll('.qr--button')].filter(button =>
+                !author(button) && !button.closest('[hidden], .displayNone, .qr--hidden'));
+            const current = new Set(buttons);
+            for (const {button} of entries) if (!current.has(button)) button.classList.remove('ilg-quick-miss');
+            entries = buttons.map(button => ({button, name:normalize(
+                (button.querySelector('.qr--button-label') || button).textContent
+            )}));
+            filter();
+        }
+        function release() {
+            for (const {button} of entries) button.classList.remove('ilg-quick-miss');
+            panel.classList.remove('ilg-quick-many');
+            row.remove(); empty.remove();
+            if (input.value) panel.scrollTop = 0;
+        }
+        return {panel, input, reset, refreshEntries, release};
+    }
     function refresh(){
+        if (quickSearch && (!visible('quick') || quickSearch.panel !== menu('quick'))) {
+            quickSearch.release(); quickSearch = null;
+        }
         if(!enabled||!plus)return;
         if(tabSlide&&!visible(tabSlide.kind))cancelTabSlide();
         for(const kind of panes)menu(kind)?.classList.toggle('ilg-composer-open',visible(kind));
@@ -189,7 +274,10 @@ export function createComposerTools({root, attachLens, detachLens, moveLens}) {
         if(switching)cancelTabSlide();
         for(const other of panes)if(other!==kind&&visible(other)){nativeClick(other);finishAnimations();}
         pane=kind;focusLauncher();if(!visible(kind))nativeClick(kind);finishAnimations();
-        const el=content(kind);if(el)decorate(el);refresh();
+        const el=content(kind);
+        // Opening a QR pane already synchronizes the live button index via setQrOpen.
+        if(el && (kind !== 'quick' || quickSearch?.panel !== el)) decorate(el);
+        refresh();
         if(from&&visible(kind))animateTabSlide(from,kind);
         if(focus)focusFrame=win.requestAnimationFrame(()=>{focusFrame=0;bars.get(content(kind))?.querySelector('[aria-selected="true"]')?.focus({preventScroll:true});});
     }
@@ -198,6 +286,9 @@ export function createComposerTools({root, attachLens, detachLens, moveLens}) {
     function keydown(event){
         if(event.key!=='Escape'||event.isComposing||event.keyCode===229||!enabled||!panes.some(visible))return;
         const target=event.target;
+        if (quickSearch && target === quickSearch.input && target.value) {
+            event.preventDefault(); event.stopPropagation(); quickSearch.reset(); return;
+        }
         if(!panes.some(kind=>visible(kind)&&(menu(kind)?.contains(target)||trigger(kind)?.contains(target)||plus?.contains(target))))return;
         if(target.closest?.('dialog,[role="dialog"],[role="alertdialog"],[data-nvwa-style="author"],.ctx-menu,.select2-container'))return;
         event.preventDefault();event.stopPropagation();cancelAnimationFrame(focusFrame);focusFrame=0;finishAnimations();
@@ -220,8 +311,22 @@ export function createComposerTools({root, attachLens, detachLens, moveLens}) {
         }
         bar.classList.toggle('ilg-composer-tabs-scrolled',el.scrollTop>1);
         updateBar(el,bar);if(bar.parentElement!==el)el.prepend(bar);
+        if (el.id === 'qr--bar' && visible('quick')) {
+            if (quickSearch?.panel !== el) {
+                quickSearch?.release(); quickSearch = createQuickSearch(el);
+            }
+            quickSearch.refreshEntries(bar);
+        }
     }
-    function release(el){const bar=bars.get(el);if(bar&&gesture?.bar===bar)endDrag();if(bar&&liveLens&&bar.contains(liveLens))setLiveLens(null);el.removeEventListener('scroll',updateTrackScroll);bars.get(el)?.remove();bars.delete(el);if(el===menu('tools')){toolObserver.disconnect();clearToolLayout();}}
+    function release(el){
+        if (quickSearch?.panel === el) { quickSearch.release(); quickSearch = null; }
+        const bar=bars.get(el);
+        if(bar&&gesture?.bar===bar)endDrag();
+        if(bar&&liveLens&&bar.contains(liveLens))setLiveLens(null);
+        el.removeEventListener('scroll',updateTrackScroll);
+        bar?.remove(); bars.delete(el);
+        if(el===menu('tools')){toolObserver.disconnect();clearToolLayout();}
+    }
     function ownAttribute(el,name,value){saved.push({el,name,before:el.getAttribute(name),value});el.setAttribute(name,value);}
     function setEnabled(value){
         if(value===enabled){if(value)refresh();return;}

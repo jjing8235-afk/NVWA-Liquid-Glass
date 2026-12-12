@@ -45,3 +45,36 @@ assert.equal(children.length,0);
 assert.equal(disposed,2);
 assert(!hostClasses.has('crop-host'));
 console.log('PASS wallpaper crop preserves source placement and releases on disable');
+
+// A scroll in a sibling plugin must not schedule artwork or force chat layout.
+const events = new Map(), frames = new Map(), phases = [];
+let serial = 0;
+Object.assign(doc, {
+    addEventListener(type, fn) { events.set(type, fn); },
+    removeEventListener(type, fn) { if (events.get(type) === fn) events.delete(type); },
+});
+win.requestAnimationFrame = fn => { frames.set(++serial,fn); return serial; };
+win.cancelAnimationFrame = id => frames.delete(id);
+const rows = [0, 1].map(i => ({ ...host,
+    parentElement: { getBoundingClientRect() { phases.push('read' + i); return {i}; } },
+}));
+const test = createIOSWallpaperRefraction({win, doc, background: () => backdrop,
+    layoutPlane(_plane, _el, _rect, _bleed, _rim, _geo, clip) { phases.push('write' + clip.i); },
+});
+test.setEnabled(true);
+test.paint(rows[0], 'blur(6px)');
+bitmap.onload();
+for (const row of rows) test.paint(row, 'blur(6px)');
+phases.length = 0;
+const scroll = contains => events.get('scroll')({type:'scroll',target:{nodeType:1,contains}});
+scroll(() => false);
+assert.equal(frames.size, 0);
+for(let i=0;i<10;i++)scroll(el => rows.includes(el));
+assert.equal(frames.size, 1);
+for(const fn of frames.values()) fn();
+frames.clear();
+assert.deepEqual(phases, ['read0','read1','write0','write1']);
+scroll(() => true);
+test.destroy();
+assert.equal(events.size + frames.size, 0);
+console.log('PASS independent popup scrolling, coalesced chat crops, read-before-write, cleanup');

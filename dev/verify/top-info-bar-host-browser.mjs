@@ -82,6 +82,11 @@ try {
                 return route.continue();
             });
             await page.goto(url);
+            await page.evaluate(async () => {
+                const { eventSource, event_types } = await import('/scripts/events.js');
+                eventSource.on(event_types.APP_READY, () => { window.fixtureReady = true; });
+            });
+            await page.waitForFunction(() => window.fixtureReady);
             await page.waitForFunction(() => document.documentElement.classList.contains('ilg-float'));
             await page.evaluate(async () => {
                 for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
@@ -91,6 +96,9 @@ try {
                 document.body.classList.add('bubblechat');
                 const ctx = SillyTavern.getContext();
                 const mes = { name: 'NVWA fixture', is_user: false, mes: 'A reproducible long message. '.repeat(65), extra: {} };
+                // The welcome message in ST 1.19 also owns mesid=0. Replace, don't duplicate it.
+                ctx.chat.length = 0;
+                document.getElementById('chat').replaceChildren();
                 ctx.chat.push(mes);
                 ctx.addOneMessage(mes, { forceId: 0, scroll: false });
                 document.querySelector('#chat').scrollTop = 0;
@@ -106,6 +114,8 @@ try {
             });
             if (fixture.addon) {
                 await page.locator('#extensionTopBar').waitFor();
+                // Offline startup notifications may arrive between clicks; keep the toolbar hit-testable.
+                await page.addStyleTag({ content: '#toast-container, #toast-container * { pointer-events:none !important; }' });
                 const initial = await geometry();
                 await page.locator('#extensionTopBarToggleConnectionProfiles').click();
                 await page.waitForFunction(() => document.querySelector('#extensionConnectionProfiles.visible'));

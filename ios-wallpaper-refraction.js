@@ -47,10 +47,15 @@ export function createIOSWallpaperRefraction({background,onReady=()=>{},win=wind
             filter: inheritSourceFilter && filter !== 'none' ? `${filter} ` : '',
         };
     }
-    function update(el, item, wallpaper, host) {
+    function measure(el, item) {
+        const host = el.isConnected ? el.getBoundingClientRect() : null;
+        const clip = host && layoutPlane ? el.parentElement?.getBoundingClientRect() : null;
+        return {el, item, host, clip};
+    }
+    function update({el, item, host, clip}, wallpaper) {
         if (!(host?.width > 0 && host.height > 0)) { release(el); return false; }
         if (!wallpaper) { reason = 'unsupported-background-layout'; release(el); return false; }
-        const rimFilter = layoutPlane?.(item.plane, el, host, bleed, item.rim, item.rimGeometry) || '';
+        const rimFilter = layoutPlane?.(item.plane, el, host, bleed, item.rim, item.rimGeometry, clip) || '';
         const position = `${wallpaper.x - host.left + bleed}px ${wallpaper.y - host.top + bleed}px`;
         const key = [wallpaper.image, wallpaper.size, wallpaper.repeat, wallpaper.filter, item.filter, rimFilter].join('|');
         if (item.key !== key) {
@@ -73,8 +78,18 @@ export function createIOSWallpaperRefraction({background,onReady=()=>{},win=wind
         reason = 'ready';
         return true;
     }
-    function schedule() {
+    function schedule(event) {
         if (!enabled || raf || !entries.size) return;
+        // Capture sees every scroll, including inside unrelated plugins. Only a
+        // scrolling ancestor can move a wallpaper surface relative to the page.
+        const target = event?.target;
+        if (event?.type === 'scroll' && target?.nodeType === 1) {
+            let affected = false;
+            for (const el of entries.keys()) {
+                if (target.contains(el)) { affected = true; break; }
+            }
+            if (!affected) return;
+        }
         raf = win.requestAnimationFrame(() => {
             raf = 0;
             const src = getSource();
@@ -85,8 +100,8 @@ export function createIOSWallpaperRefraction({background,onReady=()=>{},win=wind
             }
             // One wallpaper layout per frame. Measure crops before updating their styles.
             const wallpaper = measureWallpaper(src);
-            const surfaces = Array.from(entries, ([el, item]) => ({el, item, host: el.isConnected ? el.getBoundingClientRect() : null}));
-            for (const {el, item, host} of surfaces) update(el, item, wallpaper, host);
+            const surfaces = Array.from(entries, ([el, item]) => measure(el, item));
+            for (const surface of surfaces) update(surface, wallpaper);
             if (followingMotion && [...entries.keys()].some(followingMotion)) schedule();
         });
     }
@@ -107,8 +122,7 @@ export function createIOSWallpaperRefraction({background,onReady=()=>{},win=wind
                 item.plane.after(rim);item.rim=rim;item.key=null;item.position=null;
             }else if(!rimGeometry)releaseRim(item);
             item.filter=filter;item.rimGeometry=rimGeometry;
-            const host = el.isConnected ? el.getBoundingClientRect() : null;
-            const ok = update(el, item, measureWallpaper(src), host);
+            const ok = update(measure(el, item), measureWallpaper(src));
             if(ok)listen(true);return ok;
         },release,follow:schedule,refresh(){if(enabled){if(entries.size)schedule();else queuePaint();}},status:()=>({enabled,mode:'wallpaper-only',reason,surfaces:entries.size,imageLoaded:source?.loaded===true,fullBackdropRefraction:false,phonePixelsConfirmed:false}),
         destroy(){this.setEnabled(false);}

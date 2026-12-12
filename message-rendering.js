@@ -35,6 +35,16 @@ export function createMessageRendering(chat, { onReset = () => {}, onWidthFeedba
     const doc = chat.ownerDocument, root = doc.documentElement, win = doc.defaultView;
     const supported = !!win.CSS?.supports?.('content-visibility', 'auto') && !!win.CSS?.supports?.('contain-intrinsic-block-size', 'auto 1px');
     const states = new Map(), pendingResizes = new Map();
+    // A first color scan of skipped content forces a style/layout pass per row.
+    // Keep new rows measurable until that batch finishes, without delaying reveal.
+    const waiting = new Set();
+    let holdTimer = 0;
+    function resumeInitialCull() {
+        if (!holdTimer) return;
+        win.clearTimeout(holdTimer); holdTimer = 0;
+        for (const el of waiting) apply(el, states.get(el));
+        waiting.clear();
+    }
     let environment = '', fontCycle = 0, handledFontCycle = 0, fontRaf = 0, resizeRaf = 0;
     const excluded = el => el.matches('.last_mes, .smallSysMes, .ilg-content-overlay, .ilg-card-renderer, [is_system="true"]');
     function plain(el) {
@@ -61,6 +71,7 @@ export function createMessageRendering(chat, { onReset = () => {}, onWidthFeedba
         if (externalMessageRendering(chat) || excluded(el) || !el.isConnected) { clear(el, state); return; }
         if (state.near !== false || state.height === null) { reveal(el, state); return; }
         if (state.recheckWidth !== null) return;
+        if (holdTimer && state.boundHeight === null) { waiting.add(el); return; }
         if (state.plain === null) state.plain = plain(el);
         if (!state.plain) { clear(el, state); return; }
         if (!state.culled) {
@@ -165,6 +176,11 @@ export function createMessageRendering(chat, { onReset = () => {}, onWidthFeedba
         for (const [el, size] of updates) applyResize(el, size.contentHeight, size.contentWidth);
     }
     return {
+        holdInitialCull() {
+            // A continuous stream can keep resetting the host's debounce timer.
+            if (states.size && !holdTimer) holdTimer = win.setTimeout(resumeInitialCull, 500);
+        },
+        resumeInitialCull,
         track(el) {
             if (!supported || states.has(el)) return;
             if (!states.size) listen(true);
@@ -181,7 +197,11 @@ export function createMessageRendering(chat, { onReset = () => {}, onWidthFeedba
             state.plain = null;
             if (state.culled || pendingResizes.has(el)) reset(el, state);
         },
-        release(el) { const state = states.get(el); if (!state) return; forgetResize(el); clear(el, state); states.delete(el); if (!states.size) listen(false); },
+        release(el) {
+            const state = states.get(el); if (!state) return;
+            waiting.delete(el); forgetResize(el); clear(el, state); states.delete(el);
+            if (!states.size) { resumeInitialCull(); listen(false); }
+        },
         invalidateAll,
         status: () => ({ supported, owner: externalMessageRendering(chat) ? 'baibai' : 'nvwa', tracked: states.size, culled: [...states.values()].filter(s => s.culled).length }),
     };

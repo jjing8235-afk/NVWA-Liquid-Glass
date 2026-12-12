@@ -1130,6 +1130,7 @@ html.ilg.ilg-qrfold body #form_sheld #qr--bar { display: none; }
 html.ilg.ilg-qrfold.ilg-qr-open body #form_sheld #qr--bar {
     display: flex;
     flex-direction: column;
+    flex-wrap: nowrap;
     align-items: stretch;
     gap: 8px;
     position: absolute;
@@ -3924,6 +3925,12 @@ html.ilg body.bubblechat #chat .mes.ilg-message-viewport > .ilg-message-clip > .
     z-index: auto;
     border-radius: 0;
 }
+/* On iOS the same classic blur is sampled on a short plane; keep both
+   sampling edges outside the viewport even in a floating chat. */
+html.ilg body.bubblechat #chat .mes.ilg-ios-classic-clip > .ilg-message-clip > .ilg-message-glass {
+    top: calc(-32px - var(--ilg-chat-top-space, 0px));
+    height: min(100%, calc(100dvh + var(--ilg-chat-top-space, 0px) + 64px));
+}
 /* Draw a wallpaper crop without reading back pixels through the scroll container. */
 html.ilg body.bubblechat #chat .ilg-message-glass.ilg-message-wallpaper-host {
     /* Keep the sticky texture anchored even when the row's caps pass through the viewport. */
@@ -3972,10 +3979,10 @@ html.ilg body:is(.no-blur, .waifuMode) #chat .ilg-message-wallpaper-host::after 
 }
 @media (width < 600px) {
     /* Keep the classic and protected author layouts unchanged on narrow screens. */
-    html.ilg body.bubblechat #chat .mes.ilg-message-viewport:not(.ilg-message-bounded-glass) > .ilg-message-clip {
+    html.ilg body.bubblechat #chat .mes.ilg-message-viewport:not(.ilg-message-bounded-glass, .ilg-ios-classic-clip) > .ilg-message-clip {
         display: contents;
     }
-    html.ilg body.bubblechat #chat .mes.ilg-message-viewport:not(.ilg-message-bounded-glass) > .ilg-message-clip > .ilg-message-glass {
+    html.ilg body.bubblechat #chat .mes.ilg-message-viewport:not(.ilg-message-bounded-glass, .ilg-ios-classic-clip) > .ilg-message-clip > .ilg-message-glass {
         position: absolute;
         inset: 0;
         width: auto;
@@ -4377,13 +4384,13 @@ html.ilg.ilg-light.ilg-ios-material body {
     --ilg-ios-contact: rgba(35, 50, 74, .1);
     --ilg-ios-lift: rgba(35, 50, 74, .13);
 }
-html.ilg.ilg-ios-material body:not(.no-blur) .ilg-glass:is(#top-bar, #nonQRFormItems, #ilg-floor, .ilg-island) {
+html.ilg.ilg-ios-material body:not(.no-blur) .ilg-glass:is(#top-bar, #nonQRFormItems, .ilg-composer-glass, #ilg-floor, .ilg-island) {
     box-shadow:
         inset 0 -1px 1.5px var(--ilg-ios-edge-shade),
         0 2px 5px var(--ilg-ios-contact),
         0 10px 26px var(--ilg-ios-lift);
 }
-html.ilg.ilg-ios-material body:not(.no-blur) .ilg-glass:is(#top-bar, #nonQRFormItems, #ilg-floor, .ilg-island)::before {
+html.ilg.ilg-ios-material body:not(.no-blur) .ilg-glass:is(#top-bar, #nonQRFormItems, .ilg-composer-glass, #ilg-floor, .ilg-island)::before {
     content: "";
     display: block;
     position: absolute;
@@ -4405,7 +4412,7 @@ html.ilg.ilg-ios-material body:not(.no-blur) .ilg-glass:is(#top-bar, #nonQRFormI
     mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     mask-composite: exclude;
 }
-html.ilg.ilg-ios-material body:not(.no-blur) .ilg-glass:is(#top-bar, #nonQRFormItems, #ilg-floor, .ilg-island)::after {
+html.ilg.ilg-ios-material body:not(.no-blur) .ilg-glass:is(#top-bar, #nonQRFormItems, .ilg-composer-glass, #ilg-floor, .ilg-island)::after {
     content: "";
     display: block;
     position: absolute;
@@ -4417,6 +4424,8 @@ html.ilg.ilg-ios-material body:not(.no-blur) .ilg-glass:is(#top-bar, #nonQRFormI
     opacity: .72;
     background: radial-gradient(120% 150% at 5% -20%, var(--ilg-ios-veil), transparent 64%);
 }
+html.ilg.ilg-ios-material body:not(.no-blur) #nonQRFormItems:focus-within > #ilg-composer-input-glass.ilg-glass::before,
+html.ilg.ilg-ios-material body:not(.no-blur) #nonQRFormItems:focus-within > #ilg-composer-input-glass.ilg-glass::after,
 html.ilg.ilg-ios-material body:not(.no-blur) #nonQRFormItems.ilg-glass:focus-within::before,
 html.ilg.ilg-ios-material body:not(.no-blur) .ilg-island.ilg-glass:active::before { opacity: 1; }
 html.ilg.ilg-ios-material body:not(.no-blur) #nonQRFormItems.ilg-glass:focus-within::after { opacity: 1; }
@@ -4424,7 +4433,7 @@ html.ilg.ilg-ios-material body:not(.no-blur) .ilg-glass.ilg-over-light {
     --ilg-ios-edge-shade: rgba(22, 37, 54, .24);
     --ilg-ios-contact: rgba(20, 35, 55, .16);
 }
-html.ilg.ilg-ios-material body.noShadows .ilg-glass:is(#top-bar, #nonQRFormItems, #ilg-floor, .ilg-island) { box-shadow: none; }
+html.ilg.ilg-ios-material body.noShadows .ilg-glass:is(#top-bar, #nonQRFormItems, .ilg-composer-glass, #ilg-floor, .ilg-island) { box-shadow: none; }
 
 /* Optional Liquid Glass Web material: upstream white tint and shadow. No rim, sheen or press glow (see the no-highlight block at the end). */
 html.ilg.ilg-liquid-web body:not(.no-blur) :is(#top-bar, #nonQRFormItems, #ilg-floor, .ilg-island).ilg-glass.ilg-web-glass {
@@ -5468,6 +5477,75 @@ html.ilg.ilg-kb-open body #ilg-ball { visibility: hidden; }
     }
 }
 
+/* Overlay the existing controls so opening the menu never resizes a message. */
+@media not (forced-colors: active) {
+    @supports (display: contents) {
+        html.ilg:where(.ilg-bubble-double).ilg-avline body.bubblechat:not(.waifuMode, .no-blur, .expandMessageActions) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)) > .mes_block:has(> .ch_name > .mes_buttons > .ilg-action-open) { overflow: visible; }
+        html.ilg:where(.ilg-bubble-double).ilg-avline body.bubblechat:not(.waifuMode, .no-blur, .expandMessageActions) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)) > .mes_block > .ch_name > .mes_buttons > .extraMesButtons.ilg-action-menu {
+            position: absolute;
+            inset-block-start: calc(100% + 5px);
+            inset-inline-end: 0;
+            z-index: 8;
+            display: flex;
+            box-sizing: border-box;
+            inline-size: max-content;
+            max-inline-size: 100%;
+            max-block-size: 42vh;
+            justify-content: flex-end;
+            gap: 3px;
+            padding: 5px;
+            overflow: auto;
+            border: 1px solid var(--ilg-bubble-action-edge);
+            border-block-start-color: var(--ilg-bubble-action-rim);
+            border-radius: 17px;
+            color: var(--ilg-bubble-action-ink);
+            background: rgba(var(--ilg-bubble-material-rgb), .82);
+            -webkit-backdrop-filter: blur(10px) saturate(1.15);
+            backdrop-filter: blur(10px) saturate(1.15);
+            box-shadow: 0 4px 14px var(--ilg-bubble-action-depth);
+            opacity: 0;
+            transform: translateY(-4px) scale(.985);
+            transform-origin: top right;
+            visibility: hidden;
+            pointer-events: none;
+            transition: opacity 150ms ease, transform 180ms cubic-bezier(.2,.8,.2,1), visibility 180ms;
+        }
+        html.ilg:where(.ilg-bubble-double).ilg-avline body.bubblechat:not(.waifuMode, .no-blur, .expandMessageActions) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)) > .mes_block > .ch_name > .mes_buttons > .extraMesButtons.ilg-action-menu > .mes_button { color: inherit; opacity: .85; }
+        html.ilg:where(.ilg-bubble-double).ilg-avline body.bubblechat:not(.waifuMode, .no-blur, .expandMessageActions) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)) > .mes_block > .ch_name > .mes_buttons > .extraMesButtons.ilg-action-menu > .mes_button:is(:hover, :focus-visible) { opacity: 1; }
+        html.ilg:where(.ilg-bubble-double).ilg-avline body.bubblechat:not(.waifuMode, .no-blur, .expandMessageActions) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)) > .mes_block > .ch_name > .mes_buttons > .extraMesButtons.ilg-action-menu.ilg-action-open {
+            opacity: 1;
+            transform: none;
+            visibility: visible;
+            pointer-events: auto;
+        }
+        @starting-style {
+            html.ilg:where(.ilg-bubble-double).ilg-avline body.bubblechat:not(.waifuMode, .no-blur, .expandMessageActions) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)) > .mes_block > .ch_name > .mes_buttons > .extraMesButtons.ilg-action-menu.ilg-action-open { opacity: 0; transform: translateY(-4px) scale(.985); }
+        }
+        html.ilg:where(.ilg-bubble-double).ilg-avline body.bubblechat.reduced-motion:not(.waifuMode, .no-blur, .expandMessageActions) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)) > .mes_block > .ch_name > .mes_buttons > .extraMesButtons.ilg-action-menu { transition: none; }
+        @media (prefers-reduced-motion: reduce) {
+            html.ilg:where(.ilg-bubble-double).ilg-avline body.bubblechat:not(.waifuMode, .no-blur, .expandMessageActions) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)) > .mes_block > .ch_name > .mes_buttons > .extraMesButtons.ilg-action-menu { transition: none; }
+        }
+    }
+}
+
+/* TT: keep just the edited avatar on a stable layer during keyboard reflow.
+   Never transform the message, which may contain fixed card controls. */
+html.ilg.ilg-webview-edit.ilg-avline body.bubblechat:not(.waifuMode) #chat > .mes.ilg-glass:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer, .ilg-content-overlay):has(> .mes_block > .mes_text > #curEditTextarea.edit_textarea) > .mesAvatarWrapper > .avatar {
+    will-change: transform;
+}
+
+/* The host still owns editing and focus. Only the controls entering the layout animate. */
+@media (prefers-reduced-motion: no-preference) and (not (forced-colors: active)) {
+    html.ilg body:not(.reduced-motion) #chat > .mes:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"])) > .mes_block:has(> .mes_text > textarea.edit_textarea) > .ch_name > .mes_edit_buttons,
+    html.ilg body:not(.reduced-motion) #chat > .mes:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"])) > .mes_block > .mes_text > textarea.edit_textarea {
+        animation: ilg-message-editor-in 150ms cubic-bezier(.2,.8,.2,1);
+    }
+    @keyframes ilg-message-editor-in {
+        from { opacity: .45; transform: translateY(3px); }
+        to { opacity: 1; transform: none; }
+    }
+}
+
 /* Editing needs stable ink contrast independently of the wallpaper and glass recipe. */
 @media not (forced-colors: active) {
     html.ilg {
@@ -5735,7 +5813,10 @@ html.ilg.ilg-merged-tools.ilg-qrfold.ilg-qr-open body #form_sheld #qr--bar {
     --ilg-tray-ink: #edf4fc;
     --ilg-panel-tile: rgba(220,237,255,.10);
     --ilg-panel-rule: rgba(219,237,255,.17);
-    --ilg-panel-key: #eff7ff;
+    --ilg-panel-key: #b9ddfb;
+    --ilg-panel-accent: #a5d8ff;
+    --ilg-panel-wash: rgba(133,197,255,.16);
+    --ilg-panel-rail: rgba(30,42,57,.98);
     --ilg-panel-key-ink: #202d3b;
     --ilg-panel-rim: rgba(240,248,255,.38);
     --ilg-panel-foot: rgba(5,12,22,.30);
@@ -5747,10 +5828,10 @@ html.ilg.ilg-merged-tools.ilg-qrfold.ilg-qr-open body #form_sheld #qr--bar {
     --ilg-tab-lens-crown: rgba(235, 250, 255, .92);
     --ilg-tab-lens-heel: rgba(179, 215, 239, .54);
     --ilg-tab-lens-contact: rgba(3, 10, 20, .48);
-    --ilg-merged-tray-height: min(430px, calc(100dvh - var(--ilg-form-h, 64px) - max(64px, var(--topBarBlockSize, 40px)) - var(--ilg-kb, 0px) - env(safe-area-inset-top, 0px)));
+    --ilg-merged-tray-height: min(508px, calc(100dvh - var(--ilg-form-h, 64px) - max(72px, var(--topBarBlockSize, 40px)) - var(--ilg-kb, 0px) - var(--ilg-vv-top, 0px) - env(safe-area-inset-top, 0px)));
     box-sizing: border-box;
-    width: min(376px, calc(100vw - 24px));
-    height: var(--ilg-merged-tray-height);
+    width: min(608px, max(376px, 79vw), calc(100vw - 24px));
+    height: auto;
     max-height: var(--ilg-merged-tray-height);
     scroll-padding-block: 62px 12px;
     scrollbar-gutter: auto;
@@ -5768,7 +5849,10 @@ html.ilg.ilg-light.ilg-merged-tools.ilg-qrfold.ilg-qr-open body #form_sheld #qr-
     --ilg-tray-ink: #202c3b;
     --ilg-panel-tile: rgba(255,255,255,.42);
     --ilg-panel-rule: rgba(40,66,91,.17);
-    --ilg-panel-key: #25394d;
+    --ilg-panel-key: #265575;
+    --ilg-panel-accent: #165780;
+    --ilg-panel-wash: rgba(117,182,227,.19);
+    --ilg-panel-rail: rgba(233,242,249,.98);
     --ilg-panel-key-ink: #f7fbff;
     --ilg-panel-rim: rgba(255,255,255,.76);
     --ilg-panel-foot: rgba(60,49,52,.14);
@@ -5808,7 +5892,7 @@ html.ilg.ilg-merged-tools body #qr--bar > .ilg-composer-tabs {
     z-index: 5;
     gap: 0;
     padding: var(--ilg-tab-inset);
-    margin: 0 0 9px;
+    margin: 0 0 5px;
     border-radius: 999px;
     background-color: var(--ilg-tab-track);
     background-image: linear-gradient(175deg, var(--ilg-tab-track-glint), transparent 32%);
@@ -5818,14 +5902,17 @@ html.ilg.ilg-merged-tools body #qr--bar > .ilg-composer-tabs {
     isolation: isolate;
     opacity: 1;
 }
+html.ilg.ilg-merged-tools body .ilg-composer-tabs-scrolled::before,
+html.ilg.ilg-merged-tools body .ilg-composer-tabs-scrolled ~ .ilg-quick-search::before {
+    content: ''; position: absolute; z-index: -1; pointer-events: none;
+    inset: -10px -10px -4px; background: var(--ilg-panel-rail);
+}
+html.ilg.ilg-merged-tools body .ilg-composer-tabs-scrolled ~ .ilg-quick-search::before {
+    inset-block-start: -4px; border-bottom: 1px solid var(--ilg-panel-rule);
+}
 /* Filter the rows under the rail on a sibling layer so the lens can still sample the tab labels. */
-html.ilg.ilg-merged-tools body:not(.no-blur) .ilg-composer-tabs-scrolled::before {
-    content: '';
-    position: absolute;
-    z-index: -1;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
+html.ilg.ilg-merged-tools body:not(.no-blur) .ilg-composer-tabs-scrolled::before,
+html.ilg.ilg-merged-tools body:not(.no-blur) .ilg-composer-tabs-scrolled ~ .ilg-quick-search::before {
     -webkit-backdrop-filter: blur(5px);
     backdrop-filter: blur(5px);
 }
@@ -5926,7 +6013,7 @@ html.ilg.ilg-merged-tools body .ilg-composer-tabs > button::before {
     mask: var(--ilg-tab-icon) center / contain no-repeat;
 }
 html.ilg.ilg-merged-tools body .ilg-composer-tabs > button[aria-selected="true"],
-html.ilg.ilg-merged-tools body .ilg-composer-tabs > button.ilg-tab-preview { font-weight: 730; }
+html.ilg.ilg-merged-tools body .ilg-composer-tabs > button.ilg-tab-preview { font-weight: 730; color: var(--ilg-panel-accent); }
 html.ilg.ilg-merged-tools body .ilg-tab-drag > button[aria-selected="true"]:not(.ilg-tab-preview) { font-weight: 650; }
 @media (hover: hover) {
     html.ilg.ilg-merged-tools body .ilg-composer-tabs:not(.ilg-tab-drag) > button:not(:disabled):hover {
@@ -5952,7 +6039,7 @@ html.ilg.ilg-merged-tools body.reduced-motion .ilg-composer-tab-lens { transform
 }
 html.ilg.ilg-merged-tools body #options .options-content {
     grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 4px 6px;
+    gap: 5px 7px;
     align-content: start;
 }
 html.ilg.ilg-merged-tools body #options .options-content > a {
@@ -5982,77 +6069,127 @@ html.ilg.ilg-merged-tools body #options .options-content > a > i {
     line-height: 22px;
     font-size: 17px;
 }
-html.ilg.ilg-merged-tools body #options .options-content > hr { margin: 3px 0; }
+html.ilg.ilg-merged-tools body #options .options-content > hr { margin: 3px 5px; }
+html.ilg.ilg-merged-tools body #options .options-content > a:not(#option_delete_mes, #option_continue) > i { color: var(--ilg-panel-accent); }
+html.ilg.ilg-merged-tools body #options .options-content > #option_select_chat::after {
+    content: ''; width: 7px; height: 7px; margin-inline: auto 7px;
+    border-block-start: 1.5px solid; border-inline-end: 1.5px solid; transform: rotate(45deg); opacity: .55;
+}
 
 /* System tools share a compact six-cell matrix. Preserve the native order and hide logic. */
 html.ilg.ilg-merged-tools body #options .options-content > :is(#option_toggle_fullscreen,#option_toggle_AN,#option_toggle_CFG,#option_toggle_logprobs,#option_new_bookmark,#option_convert_to_group,#option_back_to_main) {
     grid-column: span 2; flex-direction: column; justify-content: center;
-    gap: 3px; min-height: 53px; padding: 5px 4px; border-radius: 12px;
-    background: linear-gradient(160deg, var(--ilg-panel-tile), transparent);
+    gap: 5px; min-height: 72px; padding: 8px 3px; border-radius: 17px;
+    background: var(--ilg-panel-wash);
     text-align: center; font-size: 12px;
 }
 html.ilg.ilg-merged-tools body #options .options-content > :is(#option_toggle_fullscreen,#option_toggle_AN,#option_toggle_CFG,#option_toggle_logprobs,#option_new_bookmark,#option_convert_to_group,#option_back_to_main) > i {
     display:grid; place-items:center; min-width:29px; width:29px; height:29px; flex:0 0 29px;
-    border-radius: 12px; background:var(--ilg-panel-tile);
-    box-shadow: inset 0 1px 0 var(--ilg-panel-rule), 0 2px 5px var(--ilg-tab-lens-contact);
+    color: var(--ilg-panel-accent);
 }
 html.ilg.ilg-icons.ilg-merged-tools body #options .options-content > :is(#option_toggle_fullscreen,#option_toggle_AN,#option_toggle_CFG,#option_toggle_logprobs,#option_new_bookmark,#option_convert_to_group,#option_back_to_main) > i::before { width: 21px; height: 21px; }
+/* A solo chat normally has five utilities. Let the second pair fill its row. */
+html.ilg.ilg-merged-tools body #options .options-content:not(:has(> #option_toggle_fullscreen)):has(> #option_back_to_main[style*="display: none"]) > :is(#option_new_bookmark, #option_convert_to_group) {
+    grid-column: span 3; min-height: 54px; flex-direction: row; gap: 6px;
+}
 html.ilg.ilg-merged-tools body #options .options-content > #option_start_new_chat {
-    border:0; border-radius: 11px; background: var(--ilg-panel-tile); box-shadow: none;
+    border: 0; background: transparent; box-shadow: none;
 }
 html.ilg.ilg-merged-tools body #options .options-content > #option_continue {
-    justify-content: center; border: 0; border-radius: 12px;
+    justify-content: center; border: 0; border-radius: 999px; min-height: 46px;
     color: var(--ilg-panel-key-ink); background: var(--ilg-panel-key); font-weight: 700;
     box-shadow: inset 0 1px 0 var(--ilg-panel-rim), 0 3px 8px -4px var(--ilg-tab-lens-contact);
 }
 html.ilg.ilg-merged-tools body #options .options-content > #option_continue > i {color: inherit;}
-/* Keep native shortcut sets in place. Centering a tall flex column clips its first rows. */
+/* One vertical scrollport. The host's .flex-container otherwise wraps tall
+   groups into a second, clipped column beside the tab rail. */
 html.ilg.ilg-merged-tools.ilg-qrfold.ilg-qr-open body #form_sheld #qr--bar {
     justify-content: flex-start;
-    gap: 4px;
-    bottom: calc(100% + 2px);
+    gap: 7px;
+    bottom: calc(100% + 6px);
     overscroll-behavior: contain;
+    transition-property: opacity;
 }
 html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar > :not(.ilg-tray-heading) { flex-shrink: 0; }
-html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar > .ilg-composer-tabs { align-self: stretch; }
+html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar > .ilg-composer-tabs { align-self: stretch; margin: 0; order: -3; }
 html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar > #qr--popoutTrigger { position: static; align-self: flex-end; margin: 0; }
-html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar > .qr--buttons { box-sizing: border-box; margin-inline: 0; gap: 4px 8px; }
+html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar.ilg-quick-many {
+    height: var(--ilg-merged-tray-height);
+    scroll-padding-block-start: 110px;
+}
+html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar > .qr--buttons:where(:not([data-nvwa-style="author"], #catgod-oracle-qrbar)) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+    box-sizing: border-box;
+    margin: 0;
+    gap: 7px;
+    border-radius: 15px;
+    align-items: stretch;
+}
+html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar > .qr--buttons > .qr--buttons.qr--borderColor::before,
+html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar > .qr--buttons > .qr--buttons.qr--borderColor::after { content: none; }
+html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar > .qr--buttons > .qr--buttons.qr--borderColor > .qr--button:where(:not([data-nvwa-style="author"], [data-nvwa-style="author"] *, #catgod-oracle-qrbar *)) { border-inline-start: 3px solid var(--qr--color); }
+html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar :is(.qr--button[hidden], .qr--buttons[hidden], .ilg-quick-search[hidden], .ilg-quick-empty[hidden], .ilg-quick-search button[hidden], .qr--button.ilg-quick-miss),
+html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar > .qr--buttons:where(:not([data-nvwa-style="author"], #catgod-oracle-qrbar)):is(:empty, :has(.ilg-quick-miss):not(:has(.qr--button:not(.ilg-quick-miss)))) { display: none; }
 html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .qr--button:where(:not(#catgod-oracle-qrbar *, [data-nvwa-style="author"], [data-nvwa-style="author"] *)) {
     box-sizing: border-box;
-    min-height: 44px;
-    padding: 7px 8px;
-    gap: 4px 8px;
-    border-radius: 0;
-    border-bottom: 1px solid var(--ilg-panel-rule);
-    background-color: transparent;
+    width: 100%; height: auto; min-height: 46px;
+    padding: 8px 10px;
+    gap: 6px;
+    border: 0;
+    border-radius: 14px;
+    background-color: var(--ilg-panel-tile);
     font-size: 13px;
+    line-height: 1.45;
     justify-content: flex-start;
 }
 html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .qr--button:where(:not(#catgod-oracle-qrbar *, [data-nvwa-style="author"], [data-nvwa-style="author"] *)) > .qr--button-label {
-    min-width: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
+    min-width: 0; text-align: start; white-space: normal; overflow-wrap: anywhere;
 }
-html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .qr--button[data-ilg-entry]:where(:not([data-nvwa-style="author"], [data-nvwa-style="author"] *, #catgod-oracle-qrbar *)) {
-    min-height: 80px; grid-template-columns: minmax(0,1fr) auto; grid-template-rows: auto auto auto;
-    align-content: center; justify-items: start; row-gap: 3px; padding: 9px 12px;
-    background-color: var(--ilg-panel-tile); border: 1px solid var(--ilg-panel-rule); border-radius: 13px;
+html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .qr--button:where(:not(#catgod-oracle-qrbar *, [data-nvwa-style="author"], [data-nvwa-style="author"] *)) > .qr--button-icon { margin: 0; }
+html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .qr--button:where(:not(#catgod-oracle-qrbar *, [data-nvwa-style="author"], [data-nvwa-style="author"] *)) > .qr--button-expander {
+    width: 28px; flex: none; margin: -5px -6px -5px auto; line-height: 34px; font-size: 17px; border-color: var(--ilg-panel-rule);
 }
-/* Use the existing entry glyph as a quiet engraving. It never covers the text or menu expander. */
-html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .qr--button[data-ilg-entry]:where(:not([data-nvwa-style="author"], [data-nvwa-style="author"] *, #catgod-oracle-qrbar *)) {
-    position: relative; isolation: isolate; overflow: hidden;
-    background-image: linear-gradient(125deg,var(--ilg-panel-tile),transparent 72%);
+html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .qr--button[data-ilg-entry],
+html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .qr--button[data-ilg-entry] + .qr--button[data-ilg-entry] {
+    min-height: 62px; grid-template-columns: 22px minmax(0,1fr) auto; grid-template-rows: auto auto;
+    align-content: center; justify-items: start; gap: 1px 6px; padding: 9px;
+    background-color: var(--ilg-panel-wash); border: 0; border-radius: 15px;
 }
-html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .qr--button[data-ilg-entry]:where(:not([data-nvwa-style="author"], [data-nvwa-style="author"] *, #catgod-oracle-qrbar *))::after {
-    content: ''; position: absolute; z-index:-1; pointer-events:none; right:-6px; bottom:-10px;
-    width: 54px; height: 54px; background: currentColor; opacity:.065; transform:rotate(-12deg);
-    mask:var(--ilg-entry-icon) center / contain no-repeat; -webkit-mask:var(--ilg-entry-icon) center / contain no-repeat;
+html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .qr--button[data-ilg-entry] > .ilg-quick-icon { grid-area: 1 / 1 / span 2; width: 21px; height: 21px; color: var(--ilg-panel-accent); }
+html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .qr--button[data-ilg-entry] > .ilg-quick-caption { color: var(--ilg-tray-ink); opacity: .74; line-height: 1.4; }
+html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .ilg-quick-search {
+    order: -2; position: sticky; top: 59px; z-index: 4; isolation: isolate;
+    display: flex; align-items: center; min-width: 0; gap: 6px;
+    padding: 0 10px; min-height: 42px; border-radius: 14px;
+    color: var(--ilg-tray-ink); background: var(--ilg-panel-tile);
+    box-shadow: inset 0 0 0 1px var(--ilg-panel-rule);
 }
-html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .qr--button[data-ilg-entry] + .qr--button[data-ilg-entry] { border-start-start-radius: 13px; border-end-start-radius: 13px; }
-html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .qr--button[data-ilg-entry] > .ilg-quick-icon { grid-area: 1 / 1; width: 21px; height: 21px; }
-html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .qr--button[data-ilg-entry] > .qr--button-label { grid-area: 2 / 1; }
-html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .qr--button[data-ilg-entry] > .ilg-quick-caption { grid-area: 3 / 1; }
-html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .qr--button[data-ilg-entry] > .qr--button-expander { grid-area: 1 / 2 / span 3; }
+html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .ilg-quick-search:focus-within { outline: 2px solid var(--ilg-panel-accent); outline-offset: -2px; }
+html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .ilg-quick-search::after {
+    content: ''; order: -1; flex: none; width: 17px; height: 17px; background: currentColor; opacity: .7;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='7.5'/%3E%3Cpath d='M16 16l5 5'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .ilg-quick-search input {
+    appearance: none; flex: 1; min-width: 0; margin: 0; padding: 0; height: 42px; border: none; outline: none;
+    color: inherit; background: transparent; font: inherit; font-size: 16px; box-shadow: none;
+}
+html.ilg.ilg-merged-tools .ilg-quick-search input::-webkit-search-cancel-button { display: none; }
+html.ilg.ilg-merged-tools .ilg-quick-search input::placeholder { color: inherit; font-size: 14px; opacity: .72; }
+html.ilg.ilg-merged-tools .ilg-quick-search span { font-size: 12px; font-variant-numeric: tabular-nums; opacity: .75; white-space: nowrap; }
+html.ilg.ilg-merged-tools .ilg-quick-search button {
+    width: 38px; height: 42px; padding: 0; margin: 0 -9px 0 -5px; display: grid; place-items: center;
+    border: none; background: transparent; color: inherit; cursor: pointer;
+}
+html.ilg.ilg-merged-tools .ilg-quick-search button::before { content: ''; width: 18px; height: 18px; background: currentColor; mask: var(--ilg-ui-close) center/contain no-repeat; }
+html.ilg.ilg-merged-tools .ilg-quick-empty { padding: 28px 10px; text-align: center; opacity: .78; font-size: 14px; }
+html.ilg.ilg-merged-tools .ilg-quick-many .ilg-quick-empty { margin-block: auto; }
+/* In a very short landscape keyboard viewport, keep room for at least one action. */
+@media (max-height: 310px) {
+    html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar.ilg-quick-many > .ilg-composer-tabs { position: relative; }
+    html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar.ilg-quick-many > .ilg-quick-search { top: 0; }
+    html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar.ilg-quick-many { scroll-padding-block-start: 48px; }
+}
 @media (hover: hover) {
     html.ilg.ilg-merged-tools.ilg-qrfold body #form_sheld #qr--bar .qr--button:where(:not(#catgod-oracle-qrbar *, [data-nvwa-style="author"], [data-nvwa-style="author"] *)):hover { background-color: var(--ilg-tray-hover); }
 }
@@ -6116,7 +6253,7 @@ html.ilg.ilg-composer-split body.noShadows #form_sheld #nonQRFormItems > .ilg-co
 html.ilg.ilg-composer-split body.no-blur #form_sheld #nonQRFormItems > :is(#ilg-composer-input-glass,#ilg-composer-plus-glass) { background:rgba(18,26,38,.86); }
 html.ilg.ilg-composer-split.ilg-light body.no-blur #form_sheld #nonQRFormItems > .ilg-composer-glass { background:rgba(250,249,246,.90); }
 html.ilg.ilg-merged-tools body .ilg-composer-tabs > button:disabled { opacity:.38;cursor:default; }
-html.ilg.ilg-merged-tools.ilg-qr-open body #form_sheld #qr--bar { left:0;transform:none;max-width:calc(100vw - 24px); }
+html.ilg.ilg-merged-tools.ilg-qr-open body #form_sheld #qr--bar { left:0;transform:none;max-width:min(100%, calc(100vw - 24px)); }
 html.ilg body :is(#options .options-content,#extensionsMenu),
 html.ilg.ilg-qrfold body #form_sheld #qr--bar { --ilg-tray-shadow:inset 0 1px 1px rgba(255,255,255,.30),inset 0 -1px 1px rgba(255,255,255,.08),0 14px 30px -16px rgba(0,7,18,.5); }
 /* Unknown or authored plugin widgets own a full row; only plain launchers receive layout. */
@@ -6137,16 +6274,16 @@ html.ilg body #extensionsMenu .ilg-tool-row {
 html.ilg body #extensionsMenu .ilg-tool-row > :where(span,div) { min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere; }
 html.ilg body #extensionsMenu .ilg-tool-row > :is(i,svg,img) { flex-shrink:0; }
 html.ilg body #extensionsMenu .ilg-tool-row.ilg-tool-wide { grid-column:1 / -1; }
-html.ilg.ilg-merged-tools body #extensionsMenu { grid-template-columns: minmax(0,1fr); row-gap: 2px; }
+html.ilg.ilg-merged-tools body #extensionsMenu { grid-template-columns: repeat(auto-fill, minmax(min(100%, 132px), 1fr)); gap: 7px; }
 html.ilg.ilg-merged-tools body #extensionsMenu .ilg-tool-row {
-    min-height: 44px; padding: 8px 11px; border-radius: 11px; font-size: 14px; line-height: 1.35;
+    min-height: 58px; padding: 8px 9px; border-radius: 16px; gap: 8px; font-size: 13px; line-height: 1.4;
 }
 :where(html.ilg.ilg-merged-tools body #extensionsMenu) .ilg-tool-row {
-    background-image: linear-gradient(110deg, var(--ilg-panel-tile), transparent 80%);
-    box-shadow: inset 0 -1px 0 var(--ilg-panel-rule);
+    background-color: var(--ilg-panel-tile);
 }
-:where(html.ilg.ilg-merged-tools body #extensionsMenu .ilg-tool-row) > i {
-    display: grid; place-items: center; inline-size: 24px; min-block-size: 24px;
+:where(html.ilg.ilg-merged-tools body #extensionsMenu .ilg-tool-row) > :is(i, .extensionsMenuExtensionButton) {
+    display: grid; place-items: center; inline-size: 30px; min-block-size: 30px; flex: none;
+    color: var(--ilg-panel-accent); background-color: var(--ilg-panel-wash); border-radius: 50%;
 }
 @media (max-width:360px) {
     html.ilg body #extensionsMenu { grid-template-columns:minmax(0,1fr); }
@@ -6204,8 +6341,45 @@ html.ilg body.noShadows #form_sheld #send_form #nonQRFormItems :is(#send_but,#me
 @media(prefers-reduced-motion:reduce) { html.ilg body #form_sheld #send_form #nonQRFormItems :is(#send_but,#mes_stop) { transition:none; } }
 html.ilg body.reduced-motion #form_sheld #send_form #nonQRFormItems :is(#send_but,#mes_stop) { transition:none; }
 
-/* Chat Top Bar owns these in-flow rows. Reserve the fixed NVWA header above the
-   first row, not inside #chat, where the extra space would scroll away. */
+/* Darkatse TopInfoBar owns the rows, their visibility and all actions. Leave both
+   in the host flex flow: the profile row can open without covering a message. */
+html.ilg body #sheld > :is(#extensionTopBar, #extensionConnectionProfiles),
+html.ilg body #movingDivs > #extensionSideBar {
+    --SmartThemeBodyColor: var(--ilg-pearl);
+    color-scheme: dark;
+    color: var(--SmartThemeBodyColor);
+    text-shadow: none;
+    border: 1px solid var(--ilg-control-line);
+    background-color: color-mix(in srgb, var(--ilg-surface) 70%, transparent);
+    -webkit-backdrop-filter: var(--ilg-menu-filter);
+    backdrop-filter: var(--ilg-menu-filter);
+    box-shadow: inset 0 1px rgba(255,255,255,.16), 0 3px 12px rgba(0,0,0,.08);
+}
+html.ilg.ilg-light body #sheld > :is(#extensionTopBar, #extensionConnectionProfiles),
+html.ilg.ilg-light body #movingDivs > #extensionSideBar {
+    --SmartThemeBodyColor: var(--ilg-ink);
+    color-scheme: light;
+}
+html.ilg body.no-blur #sheld > :is(#extensionTopBar, #extensionConnectionProfiles),
+html.ilg body.no-blur #movingDivs > #extensionSideBar {
+    background-color: var(--ilg-surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+html.ilg body #sheld > :is(#extensionTopBar, #extensionConnectionProfiles) {
+    box-sizing: border-box;
+    width: auto;
+    margin: 6px var(--ilg-gap) 0;
+    height: max(40px, calc(var(--mainFontSize) + 20px));
+    border-radius: 999px;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: clamp(2px, 1vw - 2px, 8px);
+    padding-inline: calc(6px + max(0px, var(--tt-inset-left, 0px))) calc(6px + max(0px, var(--tt-inset-right, 0px)));
+    overflow: auto hidden;
+    scrollbar-width: none;
+}
+html.ilg body.movingUI #sheld > #extensionTopBar { padding-right: 30px; }
 html.ilg.ilg-float body:not(.movingUI) #sheld > #extensionTopBar:not([hidden]) {
     margin-block-start: calc(var(--topBarBlockSize) + var(--ilg-gap) * 2);
 }
@@ -6214,6 +6388,73 @@ html.ilg.ilg-float body:not(.movingUI) #sheld:has(> #extensionTopBar:not([hidden
     padding-top: 0;
     scroll-padding-top: 0;
 }
+html.ilg body #sheld > #extensionTopBar > .right_menu_button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 max(1.6em, clamp(28px, 6vw, 36px));
+    transition-property: color, background-color;
+    height: 100%;
+    border-radius: 50%;
+    color: inherit;
+    filter: none;
+}
+html.ilg body #sheld > #extensionTopBar > .right_menu_button.active {
+    color: var(--ilg-accent);
+    background: var(--ilg-field);
+}
+html.ilg body #sheld > #extensionTopBar > #extensionTopBarDeleteChat:not(.not-in-chat):is(:hover,:focus-visible) { color: #ed5147; }
+html.ilg body #sheld > #extensionTopBar > #extensionTopBarChatName,
+html.ilg body #sheld > #extensionConnectionProfiles > #extensionConnectionProfilesSelect,
+html.ilg body #sheld > #extensionTopBar > #extensionTopBarSearchInput {
+    flex: 1 1 10rem;
+    min-width: 4.5rem;
+    width: auto;
+    max-width: none;
+    margin: 0;
+    height: calc(100% - 8px);
+    padding-inline: 10px 20px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background-color: transparent;
+    color: inherit;
+    opacity: 1;
+}
+html.ilg body #sheld > #extensionTopBar > #extensionTopBarSearchInput {
+    flex: 0 1 11rem;
+    min-width: 4.5rem;
+    padding-inline: 7px;
+    background: var(--ilg-field);
+    border-color: var(--ilg-control-line);
+}
+html.ilg body #sheld > #extensionTopBar > #extensionTopBarSearchInput:placeholder-shown { font-style: normal; }
+html.ilg body #sheld > #extensionTopBar > #extensionTopBarSearchInput::placeholder { color: var(--ilg-reading-muted); font-size: .86em; opacity: 1; }
+html.ilg body #sheld > #extensionConnectionProfiles > #extensionConnectionProfilesStatus {
+    flex: 1 1 10rem;
+    min-width: 5rem;
+}
+html.ilg body #sheld > :is(#extensionTopBar, #extensionConnectionProfiles) > :focus-visible { outline: 2px solid var(--ilg-accent); outline-offset: -2px; }
+html.ilg body #movingDivs > #extensionSideBar {
+    border-radius: min(20px, var(--ilg-radius));
+    width: clamp(280px, (100vw - var(--sheldWidth)) / 2, 420px);
+    background-color: color-mix(in srgb, var(--ilg-surface) 87%, transparent);
+}
+html.ilg body #movingDivs > #extensionSideBar #extensionSideBarContainer { min-height: 0; gap: 4px; }
+html.ilg body #extensionSideBar #extensionSideBarContainer .sideBarItem { border-color: transparent; padding-block: 9px; }
+html.ilg body #extensionSideBar #extensionSideBarContainer .sideBarItem.selected { background: color-mix(in srgb, var(--ilg-accent) 16%, transparent); }
+html.ilg body #extensionSideBar #extensionSideBarContainer :is(.chatStats, .chatDate) { flex-shrink: 0; color: var(--ilg-reading-muted); }
+@media (hover: hover) {
+    html.ilg body #extensionSideBar #extensionSideBarContainer .sideBarItem:not(.selected):hover,
+    html.ilg body #sheld > #extensionTopBar > .right_menu_button:not(.not-in-chat):hover { background-color: var(--ilg-control-hover); }
+}
+@media (max-width: 1000px) {
+    html.ilg body #movingDivs > #extensionSideBar {
+        top: calc(var(--topBarBlockSize) + 2 * var(--ilg-gap)) !important;
+        bottom: auto;
+        height: calc(100dvh - var(--topBarBlockSize) - 3 * var(--ilg-gap));
+    }
+}
+
 /* Keep the add-on legible in the native WebView without a second live blur
    layer while the host changes the viewport. Leave its controls and sidebar alone. */
 html.ilg.ilg-tt-mobile body #sheld > :is(#extensionTopBar, #extensionConnectionProfiles) {

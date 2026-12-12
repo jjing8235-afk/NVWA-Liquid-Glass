@@ -28,7 +28,7 @@ Object.assign(context,{
   document:{activeElement:null},vv:{height:400,offsetTop:0,scale:1},innerHeight:400,
   queueMicrotask:fn=>microtasks.push(fn),onViewportChange:fn=>{viewportChanged=fn;return ()=>{};},
 });
-vm.runInNewContext('globalThis.controller=createReadingAnchor({chat,enabled:()=>true});',context);
+vm.runInNewContext('globalThis.controller=createReadingAnchor({chat,enabled:()=>true,stableEdit:true});',context);
 const row=chat.children[4];
 Object.assign(row,{parentElement:chat,matches:()=>false});
 chat.getBoundingClientRect=()=>({top:0,bottom:chat.clientHeight});
@@ -47,8 +47,11 @@ assert.equal(chat.scrollTop,1200,'Opening a long editor restores the row before 
 assert.equal(editor.selectionStart,0);
 assert.equal(editor.scrollTop,0);
 frame();
+chat.scrollTop=1510;
+listeners.get('scroll')();
+assert.equal(chat.scrollTop,1200,'TT delayed caret scroll is corrected in the same frame');
 context.vv.height=170;
-viewportChanged();frame();
+viewportChanged();
 assert.equal(editor.getBoundingClientRect().top,126,'Keyboard leaves enough room for the first line');
 listeners.get('wheel')({type:'wheel'});
 chat.scrollTop=1550;
@@ -56,4 +59,33 @@ viewportChanged();frame();
 assert.equal(chat.scrollTop,1550,'A user scroll immediately releases the opening anchor');
 listeners.get('focusout')({target:editor});
 context.controller.destroy();
-console.log(JSON.stringify({passed:true,gestureFrames:100,geometryReadsDuringGesture:gestureReads,idleCapture:true,stationaryImageGrowth:true,destroyCancelsIdleCapture:true,longEditRestored:true,keyboardReflow:true,manualScrollWins:true}));
+// iPhone TT: 402 x 778 layout remains fixed while the visual viewport pans.
+let pan;
+context.vv={height:778,offsetTop:0,scale:1,
+    addEventListener(type,fn){if(type==='scroll')pan=fn;},
+    removeEventListener(type,fn){if(type==='scroll'&&pan===fn)pan=null;},
+};
+context.innerHeight=778;
+vm.runInNewContext('globalThis.controller=createReadingAnchor({chat,enabled:()=>true,stableEdit:true,iosViewport:true});',context);
+chat.clientHeight=778;chat.scrollTop=1229;
+listeners.get('click')({target:{closest:()=>({closest:()=>row})}});
+listeners.get('focusin')({target:editor});microtasks.shift()();frame();
+chat.scrollTop+=396;listeners.get('scroll')();
+assert.equal(chat.scrollTop,1229,'iOS should undo only the incidental caret scroll');
+context.vv.height=382;viewportChanged();context.vv.offsetTop=204;pan();
+assert.equal(editor.getBoundingClientRect().top,212,'Visual-only pan exposes the first editable line');
+listeners.get('compositionstart')({type:'compositionstart'});chat.scrollTop=1240;
+context.vv.offsetTop=0;pan();viewportChanged();frame();
+assert.equal(chat.scrollTop,1240,'IME composition releases the correction without a keydown');
+listeners.get('focusout')({target:editor});frame(400);
+chat.scrollTop=chat.scrollHeight-chat.clientHeight-30;context.controller.capture();
+heights[0]+=396;viewportChanged();
+assert.equal(context.controller.status().lastRestoreDelta,396,'Real layout growth keeps the reading position in the viewport frame');
+frame();chat.clientHeight+=396;chat.scrollTop=chat.scrollHeight-chat.clientHeight;
+const clamped=chat.scrollTop,restores=context.controller.status().restores;
+for(let i=0;i<18;i++){viewportChanged();frame();}
+assert.equal(chat.scrollTop,clamped,'Closing the keyboard cannot restore beyond the bottom');
+assert.equal(context.controller.status().restores,restores,'No repeated writes to a clamped scroll range');
+assert.equal(context.controller.anchor,null);context.controller.destroy();assert.equal(pan,null);
+
+console.log(JSON.stringify({passed:true,iosPan:true,iosClamp:true,imeRelease:true,gestureFrames:100,geometryReadsDuringGesture:gestureReads,idleCapture:true,stationaryImageGrowth:true,destroyCancelsIdleCapture:true,longEditRestored:true,keyboardReflow:true,manualScrollWins:true}));

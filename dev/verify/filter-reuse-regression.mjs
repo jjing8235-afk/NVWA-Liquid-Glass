@@ -47,7 +47,7 @@ assert.deepEqual(rect(6), [24,373-C,C,C]);
 assert.deepEqual(rect(4), [0,0,0,0]);
 passed.push('A bounded long-row filter retains actual corners and never stretches sides beyond the viewport');
 
-const body = source.match(/function buildPhysical\(it, el, w, h, r\) \{([\s\S]*?)\n\}/)?.[1];
+const body = source.match(/function buildPhysical\(it, el, w, h, r, blur = surfaceBlur\(it, el\)\) \{([\s\S]*?)\n\}/)?.[1];
 assert(body);
 let builds = 0, sizes = 0, bounds = 0, currentMap = tiled, angle = 135, lastOptions;
 const settings = { profile: 'lens', pIor: 1.5, pMagnify: 3, pBezel: 40, pThickness: 30,
@@ -57,7 +57,7 @@ let lightWrites = 0;
 const lights = [{ dataset: { light: '1' }, setAttribute() { lightWrites++; } }];
 const it = { kind: 'panel' }, plainElement={matches:()=>false,classList:{contains:()=>false}};
 const surfaceBlur = source.match(/function surfaceBlur\(it, el\) \{[\s\S]*?\n\}/)[0];
-const build = vm.runInNewContext(surfaceBlur + '\n(function(it,el,w,h,r){' + body + '})', {
+const build = vm.runInNewContext(surfaceBlur + '\n(function(it,el,w,h,r,blur=surfaceBlur(it,el)){' + body + '})', {
     HOST_MENU_SEL:'host-menu', inputGlass:()=>false, controlReadable: () => false, foldedMenuSurface: () => false, composerGlassSurface: el => el.composer === true,
     ARC_ONLY: { specular: 0, sharp: 4, edgeShade: 0, fresnel: 0, caustic: 0 },
     S: settings, KIND: { panel: { blur: () => 8, k: 0.7, bezelK: 1.1, thickK: 1.5 } },
