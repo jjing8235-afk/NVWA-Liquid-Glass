@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../../index.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const callback = source.match(/new ResizeObserver\(\(\) => \{\n    const atBottom = chatEl\.scrollHeight[\s\S]*?\n\}\)\.observe\(form\);/)?.[0];
+const start = source.indexOf('let formResizeRaf =');
+const callback = source.slice(start, source.indexOf('const keyboard =', start));
 assert(callback, 'Input form resize observer must be present');
 
 function harness(enabled, powerUserSettings, gap, height = 90) {
@@ -16,19 +17,24 @@ function harness(enabled, powerUserSettings, gap, height = 90) {
         set scrollTop(value) { writes.push(value); top = value; },
     };
     const form = { offsetHeight: height };
-    const root = { style: { setProperty(name, value) {
+    const root = { style: { getPropertyValue: () => dimensions.at(-1)?.[1], setProperty(name, value) {
         dimensions.push([name, value]);
         // Reflow changes the scroll range. A permitted scroll must use the new range.
-        chatEl.scrollHeight = 2000 + height - 70;
+        chatEl.scrollHeight = 2000 + form.offsetHeight - 70;
     } } };
     const S = { enabled };
     const ctx = { powerUserSettings };
     let resize;
     class ResizeObserver {
         constructor(fn) { resize = fn; }
-        observe(target) { assert.equal(target, form); }
+        observe(target) { assert(target === form || target === chatEl); }
     }
-    vm.runInNewContext(callback, { ResizeObserver, chatEl, form, root, S, ctx });
+    const sheld = { classList: { contains: () => false, toggle() {} } };
+    let frame;
+    vm.runInNewContext(callback, { ResizeObserver, chatEl, form, root, S, ctx, sheld,
+        requestAnimationFrame(fn) { frame = fn; return 1; } });
+    const notify = resize;
+    resize = () => { notify(); frame(); };
     return { resize, writes, dimensions, chatEl, form, S, ctx };
 }
 
@@ -61,12 +67,13 @@ const live = harness(true, { auto_scroll_chat_to_bottom: false }, 0);
 live.resize();
 assert.deepEqual(live.writes, []);
 live.ctx.powerUserSettings.auto_scroll_chat_to_bottom = true;
+live.form.offsetHeight = 100;
 live.resize();
-assert.deepEqual(live.writes, [2020]);
+assert.deepEqual(live.writes, [2030]);
 live.S.enabled = false;
 live.form.offsetHeight = 110;
 live.resize();
-assert.deepEqual(live.writes, [2020]);
+assert.deepEqual(live.writes, [2030]);
 assert.deepEqual(live.dimensions.at(-1), ['--ilg-form-h', '110px']);
 
 console.log(JSON.stringify({ passed: true, matrixCases: cases, liveToggleSequence: true,
