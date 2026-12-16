@@ -32,6 +32,17 @@ html.ilg.ilg-float body #chat {
     padding-bottom: calc(var(--ilg-form-h) + var(--ilg-gap) * 2);
     scroll-padding-bottom: calc(var(--ilg-form-h) + var(--ilg-gap) * 2);
 }
+/* Move the composer clearance outside the scroll area when a sibling needs it. */
+html.ilg.ilg-float body #sheld.ilg-has-form-row {
+    padding-bottom: calc(var(--ilg-form-h) + var(--ilg-gap) + max(var(--ilg-gap), env(safe-area-inset-bottom, 0px)));
+}
+html.ilg.ilg-float.ilg-kb-open body #sheld.ilg-has-form-row {
+    padding-bottom: calc(var(--ilg-form-h) + var(--ilg-gap) * 2 + var(--ilg-kb));
+}
+html.ilg.ilg-float body #sheld.ilg-has-form-row > #chat {
+    padding-bottom: var(--ilg-gap);
+    scroll-padding-bottom: var(--ilg-gap);
+}
 html.ilg.ilg-float body #form_sheld {
     position: absolute;
     left: var(--ilg-gap);

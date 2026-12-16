@@ -3142,6 +3142,7 @@ function applyRoot() {
     root.classList.toggle('ilg-indent', S.enabled && !!S.firstLineIndent);
     root.classList.toggle('ilg-justify', S.enabled && !!S.justifyText);
     root.classList.toggle('ilg-float', S.enabled && S.float);
+    scheduleFormSpace();
     root.classList.toggle('ilg-icons', S.enabled && S.icons);
     root.classList.toggle('ilg-font', S.enabled && S.font);
     cardClarity.setEnabled(S.enabled);
@@ -3192,16 +3193,34 @@ const cardClarity = createCardTextClarity(chatEl);
 let formResizeRaf = 0;
 function updateFormSpace() {
     formResizeRaf = 0;
+    // Cards can insert in-flow rows before the floating composer. Leave overlays alone.
+    let hasRow = false;
+    if (S.enabled && S.float && form.parentElement === sheld && chatEl.parentElement === sheld) {
+        for (let row = chatEl.nextElementSibling; row && row !== form; row = row.nextElementSibling) {
+            if (!row.offsetHeight) continue;
+            const { position } = getComputedStyle(row);
+            if (position !== 'absolute' && position !== 'fixed') {
+                hasRow = true;
+                break;
+            }
+        }
+    }
     const height = `${form.offsetHeight}px`;
-    if (root.style.getPropertyValue('--ilg-form-h') === height) return;
+    const resized = root.style.getPropertyValue('--ilg-form-h') !== height;
+    if (!resized && sheld.classList.contains('ilg-has-form-row') === hasRow) return;
     const atBottom = chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < 40;
-    root.style.setProperty('--ilg-form-h', height);
+    sheld.classList.toggle('ilg-has-form-row', hasRow);
+    if (resized) root.style.setProperty('--ilg-form-h', height);
     if (S.enabled && ctx.powerUserSettings?.auto_scroll_chat_to_bottom && atBottom) chatEl.scrollTop = chatEl.scrollHeight;
 }
 // Changing chat geometry inside this observer can re-trigger a shallower host observer.
-new ResizeObserver(() => {
+function scheduleFormSpace() {
     if (!formResizeRaf) formResizeRaf = requestAnimationFrame(updateFormSpace);
-}).observe(form);
+}
+const formResize = new ResizeObserver(scheduleFormSpace);
+formResize.observe(form);
+// A row mounting, collapsing or leaving resizes the flexing chat, not the composer.
+formResize.observe(chatEl, { box: 'border-box' });
 const keyboard = createKeyboard({
     root, enabled: () => S.enabled && S.float,
     input: () => document.activeElement?.matches('#qr--bar .ilg-quick-search input')
