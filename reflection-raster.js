@@ -41,6 +41,12 @@ export function rasterReflection(width,height,radius,dpr=1,buffer) {
         if(depth<0||depth>7)continue;
         const nx=length?Math.sign(px)*ex/length:qx>qy?Math.sign(px):0;
         const ny=length?Math.sign(py)*ey/length:qy>=qx?Math.sign(py):0;
+        // Inside the straight horizontal band depth and normals are constant.
+        // Copy the previous pixel without evaluating the five lighting curves.
+        if (x > leftEnd && x < rightStart && qy >= 0) {
+            for (let c=0;c<4;c++) data[p+c]=data[p-4+c];
+            continue;
+        }
         reflectionPixel(depth,nx,ny,out);
         for(let c=0;c<4;c++)data[p+c]=out[c];
     }

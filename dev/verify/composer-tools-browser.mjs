@@ -9,6 +9,21 @@ const popup=await fs.readFile(tt,'utf8');assert(popup.includes("trigger.addEvent
 const html=`<!doctype html><html class="ilg ilg-icons ilg-qrfold"><head><meta charset="utf-8"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/icons.css"><style>#third-party i::before{content:"native-bookmark";font-family:serif;color:rgb(190,60,105)}.widget{background:rgb(35,52,63);padding:17px}.custom-brand{background:rgb(32,52,68);border:1px solid rgb(170,95,130);color:rgb(235,217,240)}</style></head><body><div id="form_sheld"><form id="send_form"><div id="nonQRFormItems"><div id="leftSendForm"><div id="options_button" tabindex="0" role="button">+</div><div id="extensionsMenuButton" tabindex="0">tools</div><div id="ilg-qr-toggle" tabindex="0">quick</div></div><textarea id="send_textarea"></textarea></div><div id="qr--bar" style="display:none"><button type="button" class="qr--button">Quick action</button></div></form></div><div id="options" style="display:none"><div class="options-content"><a id="option_continue"><i></i>Continue</a></div></div><div id="extensionsMenu" style="display:none"><div class="extension_container"><div id="third-party" class="list-group-item custom-brand"><i class="fa-book-bookmark"></i><span>伯宝书</span></div></div></div><button id="outside">Outside</button><script src="/jquery.js"></script><script type="module">import {initPopupMenu} from '/tt-popup.js';import {createComposerTools} from '/composer-tools.js';window.__calls=0;const qr=document.getElementById('qr--bar');document.getElementById('ilg-qr-toggle').addEventListener('click',()=>{const open=!document.documentElement.classList.contains('ilg-qr-open');document.documentElement.classList.toggle('ilg-qr-open',open);qr.style.display=open?'flex':'none';});for(const [button,panel] of [['options_button','options'],['extensionsMenuButton','extensionsMenu']])initPopupMenu(document.getElementById(button),document.getElementById(panel),{onOpen(){},closesOnClick:target=>panel==='options'?!!target.closest('a[id]'):!target.closest('#sd_gen,#roll_dice')});document.querySelector('#third-party').addEventListener('click',()=>__calls++);window.__ui=createComposerTools({root:document.documentElement});__ui.setEnabled(true);window.__ready=true;</script></body></html>`;
 const server=http.createServer(async(req,res)=>{try{if(['/style.css','/icons.css','/settings-panel.css','/composer-icons.css'].includes(req.url)){res.setHeader('content-type','text/css');res.end(await fs.readFile(path.join(root,req.url.slice(1))));return;}if(req.url==='/'){res.setHeader('content-type','text/html');res.end(html);return;}const data=req.url==='/tt-popup.js'?popup:req.url==='/composer-tools.js'?await fs.readFile(path.join(root,'composer-tools.js'),'utf8'):req.url==='/jquery.js'?await fs.readFile(process.env.NVWA_JQUERY_SOURCE||'D:/SillyTavern/public/lib/jquery-3.5.1.min.js','utf8'):null;if(data!==null){res.setHeader('content-type','text/javascript');res.end(data);return;}res.writeHead(404);res.end();}catch(e){res.writeHead(500);res.end(String(e));}});await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;try{const module=process.env.NVWA_PLAYWRIGHT_MODULE||'playwright',tools=await import(path.isAbsolute(module)?pathToFileURL(module).href:module),engine=process.env.NVWA_BROWSER||'chromium';browser=await tools[engine].launch({headless:true,...(engine==='chromium'&&process.env.NVWA_EDGE_EXECUTABLE?{executablePath:process.env.NVWA_EDGE_EXECUTABLE}:{})});const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>__ready);const checks=[];const check=(name,passed)=>{assert(passed,name);checks.push(name);};await page.locator('#options_button').click();await page.waitForTimeout(50);
 check('TT native addEventListener menu opens from unified launcher',await page.locator('#options').isVisible());
+check('Draft and positioning changes leave existing tabs untouched', await page.evaluate(async () => {
+    const records = [];
+    const observer = new MutationObserver(batch => records.push(...batch));
+    for (const bar of document.querySelectorAll('.ilg-composer-tabs')) observer.observe(bar, {subtree:true, attributes:true});
+    const root = document.documentElement, panel = document.getElementById('options');
+    root.classList.add('ilg-has-draft');
+    panel.style.setProperty('--position-probe','1px');
+    await Promise.resolve();
+    root.classList.remove('ilg-has-draft');
+    panel.style.removeProperty('--position-probe');
+    __ui.refresh();
+    await Promise.resolve();
+    observer.disconnect();
+    return !records.length;
+}));
 check('Three panes share one visible plus launcher',await page.locator('#options .ilg-composer-tabs button').count()===3&&!await page.locator('#ilg-qr-toggle').isVisible()&&!await page.locator('#extensionsMenuButton').isVisible());
 await page.locator('#options .options-content').evaluate(el=>el.insertAdjacentHTML('afterbegin','<a id="option_toggle_fullscreen"><i></i><span>Fullscreen</span></a><a id="option_toggle_AN"><i></i><span>Author note</span></a><a id="option_toggle_CFG"><i></i><span>CFG scale</span></a><a id="option_toggle_logprobs"><i></i><span>Token probabilities</span></a>'));
 check('Inserted utilities form a three-column grid below tabs; Continue keeps a full row',await page.locator('#options .options-content').evaluate(el=>{
@@ -129,5 +144,20 @@ await page.locator('.ilg-composer-tabs:visible [data-pane="chat"]').focus();awai
 await page.locator('.ilg-composer-tabs:visible [data-pane="tools"]').click();await page.locator('#third-party').click();check('Original third-party action fires once',await page.evaluate(()=>__calls===1));
 await page.evaluate(()=>{__ui.setEnabled(false);window.jQuery=undefined;window.$=undefined;__ui.setEnabled(true);});await page.locator('#options_button').click();check('TT native launcher works without jQuery',await page.locator('#extensionsMenu').isVisible());
 await page.keyboard.press('Escape');check('Escape returns focus to plus',await page.locator('#options_button').evaluate(e=>document.activeElement===e));
+await page.evaluate(()=>__ui.setEnabled(true,true));
+for(const [id,kind] of [['options_button','chat'],['extensionsMenuButton','tools'],['ilg-qr-toggle','quick'],['options_button','chat']]){
+ const trigger=page.locator('#'+id);
+ check('Classic trigger visible: '+kind, await trigger.isVisible());
+ await trigger.click();
+ const selected=page.locator('.ilg-composer-tabs:visible [aria-selected="true"]');
+ check('Classic opens one shared tray: '+kind, await selected.count()===1 && await selected.getAttribute('data-pane')===kind);
+}
+await page.locator('.ilg-composer-tabs:visible [data-pane="tools"]').click();
+await page.keyboard.press('Escape');
+check('Escape focuses the classic tools button',await page.locator('#extensionsMenuButton').evaluate(el=>document.activeElement===el));
+await page.evaluate(()=>{__ui.setEnabled(true);__ui.setEnabled(true,true);});
+await page.locator('#extensionsMenuButton').click();
+await page.locator('#third-party').click();
+check('Classic switch preserves the original handler once',await page.evaluate(()=>__calls===2));
 await page.evaluate(()=>__ui.setEnabled(false));check('Disable removes owned tabs and plugin layout classes',await page.locator('.ilg-composer-tabs,.ilg-tool-row,.ilg-tool-group,.ilg-composer-open').count()===0);check('No browser errors',errors.length===0);
 const result={passed:true,engine,checks,ttSource:tt,scope:'Actual pinned TT menu controller in an isolated browser, not a physical TT device'};if(process.env.NVWA_RESULT_FILE)await fs.writeFile(process.env.NVWA_RESULT_FILE,JSON.stringify(result,null,2));console.log(JSON.stringify(result,null,2));}finally{await browser?.close();await new Promise(r=>server.close(r));}

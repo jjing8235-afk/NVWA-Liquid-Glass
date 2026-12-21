@@ -10,7 +10,7 @@
 // - 自动滚到底由酒馆的 scrollLock 决定（用户往上翻就锁住）。这里不替它滚到底，只在“用户本来不在底部”时
 //   把视线钉在原来那条消息上，避免两套逻辑同时改 scrollTop。
 
-import { externalScrollControl } from './chat-compat.js';
+import { externalScrollControl, ttBoundedChat } from './chat-compat.js';
 
 const handlers = new Set();
 // The first keyboard resize is normally height-only, not a fold/unfold.
@@ -81,10 +81,50 @@ export function createKeyboard({ root, enabled, input }) {
  * 聊天区尺寸变了（转屏、键盘、输入框长高、上方图片加载完）就把那条消息放回原位。
  * 在底部时什么都不做，交给酒馆的自动滚动。
  */
-export function createReadingAnchor({ chat, enabled, stableEdit = false, iosViewport = false }) {
+export function createReadingAnchor({ chat, enabled, stableEdit = false, iosViewport = false, androidTT = false }) {
     const active = () => enabled() && !externalScrollControl(chat);
     let anchor = null, restoring = false, destroyed = false;
     let editing = null;
+    let fitTimer = 0, fittedEditor = null, keyboardHeight = 0;
+    let guardedOpenings = 0, editorCorrections = 0, lastEditorDelta = 0;
+    let startHeight = 0, unclipTimer = 0;
+    function releaseStart() {
+        if (!startHeight) return;
+        if (unclipTimer) clearTimeout(unclipTimer);
+        startHeight = unclipTimer = 0;
+        chat.classList.remove('ilg-edit-start');
+    }
+    function clearFit() {
+        releaseStart();
+        if (fitTimer) clearTimeout(fitTimer);
+        fittedEditor?.style.removeProperty('--ilg-edit-fit');
+        fittedEditor = null;
+        fitTimer = 0;
+    }
+    // Start close to the final IME height so a long editor and its filters do
+    // not resize with the WebView. The normal CSS limit takes over after opening.
+    function fitEditor(editor, atStart) {
+        clearFit();
+        if (!androidTT || innerHeight < 480 || innerWidth >= innerHeight) return;
+        const initial = innerHeight, width = innerWidth;
+        const available = Math.max(300, initial - (keyboardHeight || 280));
+        // Android can present a scrolled frame before the first scroll event.
+        // Clipping resets the scroll origin, so only use it at the very top,
+        // where the first line already fits above the expected keyboard.
+        if (atStart && CSS.supports('overflow', 'clip')
+            && editor.getBoundingClientRect().top + chat.scrollTop <= available - 44) {
+            startHeight = initial;
+            chat.classList.add('ilg-edit-start');
+            guardedOpenings++;
+        }
+        fittedEditor = editor;
+        editor.style.setProperty('--ilg-edit-fit', Math.round(available * .54) + 'px');
+        fitTimer = setTimeout(() => {
+            const delta = initial - innerHeight;
+            if (width === innerWidth && delta > 80 && document.activeElement === editor) keyboardHeight = delta;
+            clearFit();
+        }, 750);
+    }
     let lastH = chat.clientHeight, lastSH = chat.scrollHeight;
     let captureFrame = 0, captureTimer = 0, restoreFrame = 0, releaseFrame = 0, settleUntil = 0, inputUntil = 0;
     let restores = 0, yielded = 0, lastRestoreDelta = 0;
@@ -114,18 +154,16 @@ export function createReadingAnchor({ chat, enabled, stableEdit = false, iosView
         const top = chat.getBoundingClientRect().top;
         const drift = anchor.el.getBoundingClientRect().top - top - anchor.offset;
         if (Math.abs(drift) < 1) return;
-        let delta = drift;
-        if (iosViewport) {
-            // Keyboard padding can vanish while a reading point is still pending.
-            // Don't replay an unreachable offset on every resize or image load.
-            const current = chat.scrollTop, max = Math.max(0, chat.scrollHeight - chat.clientHeight);
-            const target = Math.max(0, Math.min(max, current + drift));
-            delta = target - current;
-            if (Math.abs(delta - drift) >= 1) anchor = null;
-            if (Math.abs(delta) < 1) return;
-        }
+        // Rotation and keyboard padding can move a saved reading point outside
+        // the scroll range. Retire it instead of retrying on each resize.
+        const current = chat.scrollTop;
+        const target = drift < 0 ? Math.max(0, current + drift)
+            : Math.min(Math.max(0, chat.scrollHeight - chat.clientHeight), current + drift);
+        const delta = target - current;
+        if (Math.abs(delta - drift) >= 1) anchor = null;
+        if (Math.abs(delta) < 1) return;
         restoring = true; restores++; lastRestoreDelta = delta;
-        chat.scrollTop += delta;
+        chat.scrollTop = target;
         if (releaseFrame) cancelAnimationFrame(releaseFrame);
         releaseFrame = requestAnimationFrame(() => { releaseFrame = 0; restoring = false; });
     };
@@ -143,18 +181,25 @@ export function createReadingAnchor({ chat, enabled, stableEdit = false, iosView
         const preferred = iosViewport ? Math.max(editing.offset, top - view.top - fieldOffset + 8) : editing.offset;
         const offset = Math.min(preferred, bottom - view.top - fieldOffset - 44);
         const drift = row.top - view.top - offset;
-        if (Math.abs(drift) >= 1) chat.scrollTop += drift;
+        if (Math.abs(drift) >= 1) {
+            // A larger keyboard can still require room for the first line.
+            releaseStart();
+            editorCorrections++;
+            lastEditorDelta = Math.round(drift);
+            chat.scrollTop += drift;
+        }
         return true;
     }
     function onEditClick(event) {
         const row = event.target.closest?.('.mes_edit')?.closest('.mes');
         if (row?.parentElement !== chat || !active() || row.matches('.smallSysMes,[is_system="true"],[data-nvwa-style="author"]')) return;
-        editing = { row, offset: row.getBoundingClientRect().top - chat.getBoundingClientRect().top, until: performance.now() + 1200 };
+        editing = { row, atStart: androidTT && chat.scrollTop === 0, offset: row.getBoundingClientRect().top - chat.getBoundingClientRect().top, until: performance.now() + 1200 };
     }
     function onEditorFocus(event) {
         const editor = event.target;
         const state = editing;
         if (!state || performance.now() > state.until || !editor.matches('#curEditTextarea.edit_textarea') || editor.closest('.mes') !== state.row) return;
+        if (androidTT && active()) fitEditor(editor, state.atStart);
         // SillyTavern selects the end immediately after focus; let short edits keep that behavior.
         queueMicrotask(() => {
             if (editing !== state || !active() || document.activeElement !== editor) return;
@@ -176,6 +221,7 @@ export function createReadingAnchor({ chat, enabled, stableEdit = false, iosView
         });
     }
     function onEditorBlur(event) {
+        if (fittedEditor === event.target) clearFit();
         if (editing?.editor === event.target) editing = null;
     }
     const queueRestore = () => {
@@ -186,6 +232,7 @@ export function createReadingAnchor({ chat, enabled, stableEdit = false, iosView
         if (!restoreFrame) restoreFrame = requestAnimationFrame(() => { restoreFrame = 0; if (!restoreEditor()) restore(); });
     };
     const onIntent = event => {
+        releaseStart();
         editing = null;
         if (event.type === 'keydown' && (!['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)
             || event.target?.closest?.('input,textarea,select,[contenteditable="true"],[contenteditable=""]'))) return;
@@ -225,7 +272,9 @@ export function createReadingAnchor({ chat, enabled, stableEdit = false, iosView
     };
     const onLoad = event => { if (event.target?.tagName === 'IMG') queueRestore(); };
     const intentEvents = ['touchstart','touchmove','pointerdown','wheel','keydown'];
-    if (stableEdit) intentEvents.push('beforeinput', 'compositionstart');
+    // Android can start composing an existing word just by showing suggestions
+    // on focus. Only actual input or a gesture should release the opening anchor.
+    if (stableEdit) intentEvents.push('beforeinput', iosViewport ? 'compositionstart' : 'input');
     for (const type of intentEvents) chat.addEventListener(type, onIntent, { passive: true, capture: true });
     chat.addEventListener('click', onEditClick, true);
     chat.addEventListener('focusin', onEditorFocus);
@@ -237,6 +286,7 @@ export function createReadingAnchor({ chat, enabled, stableEdit = false, iosView
     const ownerObserver = new MutationObserver(() => {
         const next = externalScrollControl(chat);
         if (next === external) return;
+        clearFit();
         external = next; anchor = null; editing = null; settleUntil = 0;
         cancelRestore();
         if (captureFrame) cancelAnimationFrame(captureFrame);
@@ -244,8 +294,12 @@ export function createReadingAnchor({ chat, enabled, stableEdit = false, iosView
         captureFrame = captureTimer = 0;
         if (!next) captureFrame = requestAnimationFrame(() => { captureFrame = 0; capture(); });
     });
-    ownerObserver.observe(chat, { attributes: true, attributeFilter: ['class'] });
+    ownerObserver.observe(chat, { attributes: true, attributeFilter: ['class', 'data-tt-chat-surface'] });
     const unsubscribe = onViewportChange(() => {
+        // Restore the native scroll target once the resized editor has completed its entrance animation.
+        if (startHeight && !unclipTimer && startHeight - innerHeight > 80) {
+            unclipTimer = setTimeout(releaseStart, 150);
+        }
         // Already inside the viewport animation frame. Avoid a second frame of drift.
         if (stableEdit && editing?.editor && active() && restoreEditor()) return;
         if (iosViewport && anchor && !editing) {
@@ -259,8 +313,9 @@ export function createReadingAnchor({ chat, enabled, stableEdit = false, iosView
     });
     return {
         capture, restore, get anchor() { return anchor; },
-        status: () => ({ owner: externalScrollControl(chat) ? 'baibai' : 'nvwa', pendingRestore: !!restoreFrame, pendingCapture: !!(captureFrame || captureTimer), userScrolling: performance.now() < inputUntil, restores, yielded, lastRestoreDelta }),
+        status: () => ({ owner: ttBoundedChat(chat) ? 'tt' : externalScrollControl(chat) ? 'baibai' : 'nvwa', pendingRestore: !!restoreFrame, pendingCapture: !!(captureFrame || captureTimer), userScrolling: performance.now() < inputUntil, restores, yielded, lastRestoreDelta, guardedOpenings, editorCorrections, lastEditorDelta }),
         destroy() {
+            clearFit();
             destroyed = true; anchor = null; editing = null; cancelRestore();
             if (captureFrame) cancelAnimationFrame(captureFrame);
             if (releaseFrame) cancelAnimationFrame(releaseFrame);

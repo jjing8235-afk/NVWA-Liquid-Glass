@@ -106,7 +106,7 @@ const floorCode = source.slice(floorStart, source.indexOf('function paintFloor()
 // 楼层表现在由两个窄监听维护：只看 #chat 的直接增删和 mesid 属性变化（正文流式输出不再触发重建）。
 const floorObserver = source.slice(source.indexOf('const markFloors = '), source.indexOf("new MutationObserver(markFloors).observe(chatEl, { subtree: true")) +
     "new MutationObserver(muts => { if (muts.some(m => m.target === chatEl || m.type === 'attributes' || [...m.addedNodes].some(n => n.nodeType === 1 && n.matches('.mes')))) markFloors(); }).observe(chatEl, {});";
-const lookup = vm.runInNewContext(floorCode + '\n' + floorObserver + ';visibleFloor', {
+const lookup = vm.runInNewContext(floorCode + '\n' + floorObserver + ';visibleFloor', {ttMobile:false,
     chatEl: chat, document: { getElementById: id => id === 'chat' ? chat : { getBoundingClientRect: () => ({ bottom: 43 }) } },
     MutationObserver: class { constructor(fn) { mutation = fn; } observe() {} },
     scheduleFloor() {}, dockOn: () => false, floorChip: { hidden: true },

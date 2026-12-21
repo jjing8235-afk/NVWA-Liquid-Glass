@@ -45,7 +45,29 @@ export function filterBulkMessageRows(container, messageIds) {
         && requestedIds.has(row.getAttribute('mesid')));
 }
 
-export function syncHostPerformance(depthScan, keyboard) {
+// TT 2.5.1 uses jQuery 3.5.1. Its delegated input selectors can exceed
+// Sizzle's default 50-entry FIFO in one keystroke. Cache only compiled
+// selectors, leaving native input, propagation and plugin callbacks alone.
+const selectorLimit = 256;
+let tunedSelectors;
+function syncSelectorCache(enabled) {
+    const jq = globalThis.jQuery;
+    const selectors = enabled && globalThis.__TAURITAVERN_HOST__ && jq?.fn?.jquery === '3.5.1'
+        ? jq.expr : undefined;
+    if (tunedSelectors && tunedSelectors !== selectors) {
+        if (tunedSelectors.cacheLength === selectorLimit && Object.getOwnPropertyDescriptor(tunedSelectors,'cacheLength')?.writable) {
+            tunedSelectors.cacheLength = 50;
+        }
+        tunedSelectors = undefined;
+    }
+    if (!tunedSelectors && selectors?.cacheLength === 50 && Object.getOwnPropertyDescriptor(selectors,'cacheLength')?.writable) {
+        selectors.cacheLength = selectorLimit;
+        tunedSelectors = selectors;
+    }
+}
+
+export function syncHostPerformance(depthScan, keyboard, mobileInput = false) {
+    syncSelectorCache(mobileInput);
     const capabilities = getHostPerformanceCapabilities();
     const useTags = depthScan && capabilities.messageTags;
     const useKeyboard = keyboard && capabilities.keyboard;

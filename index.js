@@ -1,14 +1,15 @@
 /* NVWA 液态玻璃 · 边缘折射引擎 + 悬浮布局 + 设置面板
    完整折射依赖 backdrop-filter: url(#svg)；安卓 WebView 按能力自动选择兼容路径，iOS 实验独立保留，其他环境降级
    折射引擎有两套：新版物理折射（glass2.js，实验台 v2 移植）和旧版（本文件里的 makeMap / buildFilter） */
-import { getMaps, clearMaps, physicalFilter, resizePhysicalFilter } from './glass2.js';
+import { getMaps, clearMaps, mapCacheStatus, setMapCacheBoost, physicalFilter, resizePhysicalFilter } from './glass2.js';
+import { controlCoreFilter } from './control-material.js';
 import { makeOrb } from './orb.js';
 import { createIOSWallpaperRefraction } from './ios-wallpaper-refraction.js';
-import { createBundledWallpapers } from './bundled-wallpapers.js';
+import { createBundledWallpapers, wallpaperInventory } from './bundled-wallpapers.js';
 import { largeWebViewMessage } from './surface-policy.js';
 import { createInteractionDiagnostics } from './interaction-diagnostics.js';
 import { armFlickerCapture, takeFlickerArm, createFlickerCapture, filterFamily } from './flicker-diagnostics.js';
-import { externalMessageRendering, externalScrollControl } from './chat-compat.js';
+import { ttBoundedChat, externalScrollControl, ttChatSurfaceStatus } from './chat-compat.js';
 import { positionFixed } from './fixed-position.js';
 import { createMessageRendering } from './message-rendering.js';
 import { createHostInteractionState } from './host-interaction-state.js';
@@ -20,6 +21,7 @@ import { createBallGlass } from './ball-glass.js';
 import { installMessageIcons } from './mes-icons.js';
 import { createSettingsPanel, downloadDiagnostic } from './settings-panel.js';
 import { getHostPerformanceCapabilities, syncHostPerformance, disableHostPerformance } from './host-performance.js';
+import { createTTPerformanceEngine } from './tt-performance.js';
 export { disableHostPerformance };
 import { createLiquidGlassWeb, webCompatibleFilter } from './liquid-glass-web.js';
 import { createCardTextClarity } from './card-clarity.js';
@@ -39,11 +41,12 @@ window.__ilgLoaded = new URL('.', import.meta.url).pathname;
 let studioUI = null;
 let flickerCapture = null, flickerReport = null;
 const MODULE = 'iosLiquidGlass';
-const BUILD_VERSION = '2.0.11';
+const BUILD_VERSION = '2.1.0';
 const MAX_INNER_GLASS_BLUR = 16;
 const ENGINE_NAMES = Object.freeze({performance:'御风性能引擎',refraction:'棱光折射引擎'});
 const NS = 'http://www.w3.org/2000/svg';
 const ctx = SillyTavern.getContext();
+const ttPerformance = createTTPerformanceEngine({ isBusy: () => document.body?.dataset?.generating === 'true' });
 
 // 新版引擎的一键预设，数值和实验台一致（p 开头的参数只给新版用，旧版的参数不受影响）
 // 自然弧度：保留原始放大截面，不叠加物理高光；方向性细反光由独立表面层处理（用户给的 iOS 锁屏参考图就是这样）。
@@ -620,8 +623,9 @@ const PRESETS_PREVIOUS = {
 const DEFAULTS = {
     bubbleStyle: 'classic', bubbleBlur: 3.5, chatBackground: 'glass', chatVeil: 45, chatFontSize: 0, firstLineIndent: false, justifyText: false, compatibilityMode: 'auto', androidWebViewRefract: false, iosSvgTrial: false, iosMaterial: true,
     enabled: true, float: true, islands: true, fold: true, topShortcut1: '', topShortcut2: '', qrFold: true, composerLayout: 'split', home: true, toneBtn: true, homeName: 'NVWA 用户', icons: true, refract: true, refractMes: true, font: true, tone: 'time', dayStart: 7, dayEnd: 19, avatar: 'line', orb: true, panelRead: true, dock: false, floatBall: true, ballSnap: true, ballFuse: true, ballSide: 'right', ballY: 0.62, ballFx: 0.92, ballFy: 0.6, ballDock: false,
-    webPreset: 'clear', mobileTilt: false, glassStyle: 'original', engine: 'physical', follow: true, pLight: 135, customTextTone: 'auto', customWallpaper: '', readingStyle: 'warm', proseLeading: 0, proseInset: 0, typography: null,
-    labDepthScan: false, labPostMount: false, labCardLayout: false,
+    webPreset: 'clear', mobileTilt: false, glassStyle: 'original', engine: 'physical', follow: true, pLight: 135, customTextTone: 'auto', customWallpaper: '', dayWallpaper: '', nightWallpaper: '', previousToneWall: '', readingStyle: 'warm', proseLeading: 0, proseInset: 0, typography: null,
+    unifyToasts: false,
+    labDepthScan: false, labPostMount: false, labCardLayout: false, ttLightInput: false, ttFastScroll: true, ttMaxPerformance: false, ttDispersion: false,
     // 自然弧度没写的参数（厚度、折射率等，只给物理折射截面用）沿用清透立体的
     ...PRESETS.depth[1], ...PRESETS.natural[1],
     scale: 95, bevel: 30, curve: 2.2, aberration: 8,
@@ -659,9 +663,13 @@ const SLIDERS = [
 ];
 const PERFORMANCE_TOGGLES = new Set(['labDepthScan', 'labPostMount', 'labCardLayout']);
 const TOGGLES = [
-    ['labDepthScan', '减少楼层扫描'],
+    ['unifyToasts', '统一通知样式'],
+    ['labDepthScan', '减少楼层与角色标签扫描'],
     ['labPostMount', '分批处理玻璃卡片'],
-    ['labCardLayout', '减少聊天卡片布局'],
+    ['labCardLayout', '合并键盘控件查询'],
+    ['ttMaxPerformance', '安卓 TT · 性能拉满'],
+    ['ttLightInput', '输入框轻量玻璃'],
+    ['ttFastScroll', '双层气泡快速滚动时暂缓新楼层折射，停下后恢复'],
     ['enabled', '启用液态玻璃美化'],
     ['float', '顶栏和输入框悬浮在聊天内容上方'],
     ['icons', 'iOS 风格图标'],
@@ -767,6 +775,7 @@ const supportsFilter = value => { try { return CSS.supports('backdrop-filter', v
 const canFull = !isIOS && !!window.chrome && !/Firefox\//.test(ua) && supportsFilter('blur(1px)');
 const androidHost = !isIOS && /Android/i.test(ua);
 const mobilePerformance = androidHost || isIOS;
+const ttMobile = !!window.__TAURITAVERN_HOST__ && mobilePerformance;
 const fontActivity = { loadingCycles: 0, loadedFaces: 0, failedFaces: 0 };
 for (const type of ['loading', 'loadingdone', 'loadingerror']) document.fonts?.addEventListener(type, event => {
     if (type === 'loading') fontActivity.loadingCycles++;
@@ -848,10 +857,10 @@ function trackable(el) {
 const MES_SEL = '.mes:not(.smallSysMes)';
 
 const root = document.documentElement;
-const composerTools = createComposerTools({root, attachLens: el => track(el, 'bar'), detachLens: untrack, moveLens: () => lensWallpaper.follow()});
+const composerTools = createComposerTools({root, attachLens: trackTabLens, detachLens: untrack, moveLens: () => lensWallpaper.follow()});
 const lightScope = createLightScope(root);
 const webGlass = createLiquidGlassWeb();
-const reflections = createGlassReflections();
+const reflections = createGlassReflections({ stableInput: ttMobile && androidHost });
 const lighting = createGlassLighting({
     onPoint(point) {
         lightScope.update(point);
@@ -876,7 +885,25 @@ svg.style.cssText = isIOS
     ? 'position:absolute;left:-10000px;top:0;width:1px;height:1px;overflow:visible;pointer-events:none'
     : 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none';
 svg.innerHTML = '<defs></defs>';
-document.body.appendChild(svg);
+// Keep mutable filter definitions outside body: TT's body:has() selectors
+// otherwise invalidate the entire chat when an input filter changes size.
+const ttAndroid = androidHost && window.__TAURITAVERN_HOST__?.platform === 'android';
+const scrollGlass = ttPerformance.createScrollGlass({
+    enabled: () => ttAndroid && S.enabled && (S.ttFastScroll || maxPerformance()) && S.refract && S.refractMes && canRefract()
+        && S.engine === 'physical' && S.glassStyle === 'original' && S.bubbleStyle === 'double'
+        && !document.body.classList.contains('no-blur'),
+    restore: rows => paintMany(rows, 'scroll-settled'),
+});
+function maxPerformance() { return ttAndroid && S.enabled && S.ttMaxPerformance === true; }
+// Share the saved .32 switch with browser ST. Keep other TT hosts unchanged.
+const browserST = !window.__TAURITAVERN_HOST__;
+const singlePassAvailable = browserST || ttAndroid;
+// Keep the preset intact. A nonzero spread turns one displacement into three.
+function physicalSpread(value = S.pAberration) {
+    return singlePassAvailable && S.glassStyle === 'original' && !S.ttDispersion ? 0 : value;
+}
+const separateInputCore = ttAndroid && supportsFilter('url(#ilg-lens) url(#ilg-core)');
+(ttAndroid ? document.documentElement : document.body).appendChild(svg);
 const defs = svg.firstChild;
 
 const iosWallpaper=createIOSWallpaperRefraction({background:()=>{
@@ -903,6 +930,25 @@ function disposeMessageRim(rim) {
     messageRimFilters.get(rim)?.filter.remove();
     messageRimFilters.delete(rim);
 }
+// Blink can invalidate unrelated host :has() rules on every inline style
+// mutation. Keep changing crop coordinates on a paused effect owned by
+// each decorative plane. No running timeline or new animation per scroll.
+const cropFrames = new WeakMap();
+function updateCropFrame(el, props) {
+    if (!ttAndroid || !el.animate || !window.KeyframeEffect?.prototype.setKeyframes) {
+        for (const [key, value] of Object.entries(props)) {
+            if (key === 'clipPath') el.style.clipPath = value;
+            else el.style.setProperty(key, value);
+        }
+        return;
+    }
+    let effect = cropFrames.get(el);
+    if (!effect) {
+        const animation = el.animate([props, props], {duration: 1, fill: 'both'});
+        animation.pause();
+        cropFrames.set(el, animation.effect);
+    } else effect.setKeyframes([props, props]);
+}
 function layoutMessageCrop(plane, surface, rect, bleed, rim, geometry, clip) {
     // The texture is viewport-sized, but the reading sheet's corners belong to the row, not the viewport.
     const top=bleed+clip.top-rect.top, bottom=bleed+rect.bottom-clip.bottom;
@@ -910,7 +956,7 @@ function layoutMessageCrop(plane, surface, rect, bleed, rim, geometry, clip) {
     // Beyond it, scrolling through the body should not invalidate the wallpaper clip.
     const sheetTop = Math.max(-256, top), sheetBottom = Math.max(-256, bottom);
     const inset=`inset(calc(${sheetTop}px + var(--ilg-bubble-seam)) calc(${bleed}px + var(--ilg-bubble-inset)) calc(${sheetBottom}px + var(--ilg-bubble-inset)) round max(0px, calc(var(--ilg-bubble-r) - var(--ilg-bubble-inset))))`;
-    if(plane._ilgClip!==inset){plane._ilgClip=inset;plane.style.clipPath=inset;}
+    if(plane._ilgClip!==inset){plane._ilgClip=inset;updateCropFrame(plane, {clipPath:inset});}
     if (!rim) return '';
     const width = Math.ceil(rect.width + bleed * 2), height = Math.ceil(rect.height + bleed * 2);
     if (largeWebViewMessage({webView: true, kind: 'mes', width, height, dpr: devicePixelRatio})) {
@@ -959,12 +1005,11 @@ function layoutMessageCrop(plane, surface, rect, bleed, rim, geometry, clip) {
     }
     Object.assign(messageRimFilters.get(rim), { geometry, dpr: devicePixelRatio, fullHeight });
     const topStop = `${cropTop}px`, bottomStop = `${height - cropBottom}px`;
-    if (rim.style.getPropertyValue('--ilg-rim-top') !== topStop) rim.style.setProperty('--ilg-rim-top', topStop);
-    if (rim.style.getPropertyValue('--ilg-rim-bottom') !== bottomStop) rim.style.setProperty('--ilg-rim-bottom', bottomStop);
+    updateCropFrame(rim, {'--ilg-rim-top':topStop, '--ilg-rim-bottom':bottomStop});
     return `url(#${id})`;
 }
 const messageWallpaper = createIOSWallpaperRefraction({background: visibleWallpaper, layoutPlane:layoutMessageCrop,
-    hostClass: 'ilg-message-wallpaper-host', planeClass: 'ilg-message-wallpaper-plane', rimClass: 'ilg-message-wallpaper-rim', bleed: 24, inheritSourceFilter: true, disposeRim: disposeMessageRim,
+    hostClass: 'ilg-message-wallpaper-host', planeClass: 'ilg-message-wallpaper-plane', rimClass: 'ilg-message-wallpaper-rim', bleed: 24, inheritSourceFilter: true, disposeRim: disposeMessageRim, compositorScroll: ttAndroid,
     onReady: () => requestAnimationFrame(() => paintMany([...visibleItems].filter(el => el.classList.contains('ilg-message-bounded-glass')), 'message-wallpaper')),
 });
 const items = new Map();
@@ -1041,32 +1086,104 @@ const ARC_ONLY = Object.freeze({ specular: 0, sharp: 4, edgeShade: 0, fresnel: 0
 const inputGlass = el => el.matches('#nonQRFormItems, #ilg-composer-input-glass, .ilg-composer-lens-glass');
 const controlSurface = el => el.matches('.ilg-island, #nonQRFormItems, #ilg-floor, .ilg-composer-glass, .ilg-composer-lens-glass');
 let inputMaterialReadable = false, inputCompositionText = '';
+let inputMaterialFrame = 0;
+// Android IMEs can end composition, replace text and send input in the
+// same frame. Sample the final native value without touching the selection.
+function queueInputMaterial(input) {
+    if (!ttMobile) return syncInputMaterial();
+    if (inputMaterialFrame || !S.enabled) return;
+    // Same-state edits need neither a document lookup nor a frame callback.
+    if (inputMaterialReadable === (/\S/.test(input.value) || /\S/.test(inputCompositionText))) return;
+    inputMaterialFrame = requestAnimationFrame(() => {
+        inputMaterialFrame = 0;
+        if (S.enabled) syncInputMaterial();
+    });
+}
 const foldedMenuSurface = el => S.fold && el.classList.contains('ilg-island') && el.icons?.some(icon => icon.id === 'ilg-fold-button');
 const controlReadable = el => controlSurface(el) && !el.classList.contains('ilg-composer-lens-glass')
     && (inputGlass(el) ? inputMaterialReadable : el.id === 'ilg-composer-plus-glass' ? false : S.islands && S.dock);
+function selectInputSlot(it, draft) {
+    if (it.draft !== undefined && it.draft !== draft) {
+        const other = it.otherInput || {id: it.id + '-alt'};
+        it.otherInput = {id:it.id, filter:it.filter, physical:it.physical, web:it.web, webFilter:it.webFilter};
+        it.id = other.id;
+        it.filter = other.filter;
+        it.physical = other.physical;
+        it.web = other.web;
+        it.webFilter = other.webFilter;
+    }
+    it.draft = draft;
+}
+// Keep the last two measured draft heights. Reusing the complete SVG trees
+// avoids rebuilding the lens and mask on every newline/backspace pair.
+// buildPhysical still checks the map, optics and radius on every selection.
+function selectDraftHeight(it, w, h) {
+    const previous = it.physical;
+    if (!previous?.splitCore || previous.w !== w || previous.h === h) return;
+    const next = it.spareDraft || {id: it.id + '-resize'};
+    it.spareDraft = {id: it.id, filter: it.filter, inputCore: it.inputCore, physical: previous};
+    it.id = next.id;
+    it.filter = next.filter;
+    it.inputCore = next.inputCore;
+    it.physical = next.physical;
+    it.secondHeight = !it.secondHeight;
+}
 function syncInputMaterial(repaint = true) {
     const value = document.getElementById('send_textarea')?.value || '';
-    const next = value.trim().length > 0 || inputCompositionText.trim().length > 0;
+    const next = /\S/.test(value) || /\S/.test(inputCompositionText);
+    if (ttMobile && repaint && next === inputMaterialReadable) return;
     const shown = S.enabled && next;
     if (root.classList.contains('ilg-has-draft') !== shown) root.classList.toggle('ilg-has-draft', shown);
     if (next === inputMaterialReadable) return;
     inputMaterialReadable = next;
+    if (ttMobile && repaint) scheduleAdapt(undefined, true);
     const bar = document.getElementById(S.composerLayout === 'split' ? 'ilg-composer-input-glass' : 'nonQRFormItems');
-    if (repaint && S.enabled && bar && items.has(bar)) paint(bar);
+    if (!repaint || !S.enabled || !bar) return;
+    const it = items.get(bar);
+    if (!it) return;
+    // ResizeObserver corrects a simultaneous height change before presentation.
+    // Any normal paint (resize, settings, engine or layout) invalidates the pair.
+    if (it.inputPair && bar.isConnected) {
+        selectInputSlot(it, next);
+        it.renderPath = next && it.nativeDraft ? 'native-input' : 'physical';
+        bar.classList.toggle('ilg-control-readable', next);
+        return;
+    }
+    const box = it.inputBox;
+    const wasNative = it.renderPath === 'native-input';
+    const reuseBox = box && it.visible && (it.renderPath === 'physical' || wasNative) && bar.isConnected;
+    paint(bar, reuseBox ? box : undefined);
+    if (!reuseBox || bar.style.backdropFilter !== 'var(--ilg-active-input-filter)') return;
+    if (it.renderPath === 'native-input' && it.otherInput?.physical) {
+        it.nativeDraft = it.inputPair = true;
+    } else if (it.renderPath === 'physical' && it.physical && (wasNative || it.otherInput?.physical)) {
+        it.nativeDraft = wasNative;
+        it.inputPair = true;
+    }
 }
 // 发送清空、恢复草稿与粘贴都走同一个 input 入口；只在空 / 有文字切换时重建材质。
 document.addEventListener('input', e => {
     if (e.target.id !== 'send_textarea') return;
+    ttPerformance.markInputActivity();
     if (!e.isComposing) inputCompositionText = '';
-    syncInputMaterial();
-    scheduleAdapt();
+    queueInputMaterial(e.target);
+    // TT resamples on draft transitions and actual size changes. Moving the
+    // caret or adding text on the same line leaves the backdrop unchanged.
+    if (!ttMobile) scheduleAdapt();
 }, true);
 for (const type of ['compositionstart', 'compositionupdate', 'compositionend']) document.addEventListener(type, e => {
     if (e.target.id !== 'send_textarea') return;
+    ttPerformance.markInputActivity(220);
     inputCompositionText = type === 'compositionupdate' ? e.data || '' : '';
-    syncInputMaterial();
+    queueInputMaterial(e.target);
 }, true);
-document.addEventListener('focusin', e => { if (e.target.id === 'send_textarea') syncInputMaterial(); });
+document.addEventListener('focusin', e => { if (e.target.id === 'send_textarea') queueInputMaterial(e.target); });
+document.addEventListener('focusout', e => {
+    if (ttMobile && e.target.id === 'send_textarea' && inputCompositionText) {
+        inputCompositionText = '';
+        queueInputMaterial(e.target);
+    }
+});
 function surfaceBlur(it, el) {
     if (it.followMaterial) return it.kind === 'panel' ? Math.max(8, S.barBlur) : S.barBlur;
     if (el.matches(HOST_MENU_SEL)) return 10;
@@ -1080,7 +1197,7 @@ function surfaceBlur(it, el) {
     if (it.kind === 'panel' && el.matches(HOST_MENU_SEL)) return Math.max(10, blur);
     return controlReadable(el) ? Math.max(1.1, blur) : blur;
 }
-// 新版：模糊、调色、折射全在一个 SVG 滤镜里，所以 backdrop-filter 只写 url()
+// 物理折射。安卓 TT 的有字输入框可在折射之后单独处理中心遮罩。
 function buildPhysical(it, el, w, h, r, blur = surfaceBlur(it, el)) {
     const kind = KIND[it.followMaterial ? 'bar' : it.kind], control = controlReadable(el);
     const baseBezel = Math.max(2, S.pBezel * kind.bezelK);
@@ -1091,7 +1208,7 @@ function buildPhysical(it, el, w, h, r, blur = surfaceBlur(it, el)) {
         controlCore: control, controlRadius: r, controlBlur: inputGlass(el) ? 3 : 5.5,
         // 中心遮罩随尺寸变化，不能只复用九宫格边缘的尺寸更新。
         controlGeometry: control ? [w, h, r].join(':') : '',
-        strength: S.pStrength * kind.k * (foldedMenuSurface(el) ? .82 : 1), aberration: S.pAberration, blur,
+        strength: S.pStrength * kind.k * (foldedMenuSurface(el) ? .82 : 1), aberration: physicalSpread(), blur,
         saturate: S.pSaturate, brightness: S.pBrightness, contrast: S.pContrast,
         // 只留弧度：滤镜里不画高光、边缘反光、厚度阴影和聚光。法线贴图和光照节点因此不再生成，GPU 也少算几层。
         ...ARC_ONLY,
@@ -1099,9 +1216,25 @@ function buildPhysical(it, el, w, h, r, blur = surfaceBlur(it, el)) {
     // Compact clear lens for composer sheets, using the existing physical map cache.
     if (it.kind === 'panel' && !it.followMaterial && composerGlassSurface(el)) Object.assign(o, {
         profile: 'lens', ior: 1.45, magnify: 1.35, bezel: Math.min(14, r * .65),
-        thickness: 28, strength: .9, aberration: .15, blur: 6,
+        thickness: 28, strength: .9, aberration: physicalSpread(.15), blur: 6,
         saturate: 1.15, brightness: 1.02, contrast: 1,
     });
+    // Give the blur and the sharp rim the already refracted image as their
+    // common input. A single SVG graph can evaluate the lens for both branches.
+    const splitCore = control && it.draft === true && separateInputCore;
+    // The TT composer can use opaque channel blending when dispersion is enabled.
+    if (it.draft !== undefined && it.kind === 'bar' && ttAndroid && S.glassStyle === 'original'
+        && o.aberration > 0) o.opaqueInput = true;
+    if (splitCore) {
+        const core = it.inputCore ??= { id: it.id + '-core' };
+        if (core.geometry !== o.controlGeometry) {
+            filterOf(core, w, h).innerHTML = controlCoreFilter('SourceGraphic', w, h, r, o.controlBlur);
+            core.geometry = o.controlGeometry;
+        }
+        // The mask owns its geometry. The tiled lens can now resize in place.
+        o.controlCore = false;
+        o.controlGeometry = '';
+    }
     const maps = getMaps(w, h, r, o), key = JSON.stringify(o);
     const previous = it.physical;
     // Nine-slice maps already share their pixels. Keep the filter nodes too when only its bounds change.
@@ -1114,8 +1247,55 @@ function buildPhysical(it, el, w, h, r, blur = surfaceBlur(it, el)) {
     } else {
         const f = filterOf(it, w, h);
         f.innerHTML = physicalFilter(maps, o, w, h, S.pLight);
-        it.physical = { maps, key, w, h };
+        it.physical = { maps, key, w, h, splitCore };
+        if (splitCore && it.kind === 'bar' && (!previous || h > previous.h || w !== previous.w)) {
+            prepareShorterDraft(it, el, w, h, r, o, baseBezel);
+        }
     }
+}
+
+// A paste can skip several heights. Prepare one smaller size per idle slice,
+// using the same bounded map caches as a real resize. Never guess DOM sizes
+// for painting or delay the resize if a prediction misses.
+function preparingSelection(input) {
+    return input.matches(':active') || input.selectionStart !== input.selectionEnd;
+}
+function prepareShorterDraft(it, el, w, h, r, options, baseBezel) {
+    const backgroundAllowed = () => typeof ttPerformance === 'undefined' || ttPerformance.canRunBackgroundWork();
+    if (it.warmFrame) window.cancelIdleCallback(it.warmFrame);
+    it.warmFrame = 0;
+    if (h < 70 || !window.requestIdleCallback || !window.cancelIdleCallback) return;
+    const lens = it.physical;
+    let step, height = h, attempts = 0;
+    const warm = deadline => {
+        it.warmFrame = 0;
+        if (!S.enabled || it.physical !== lens || !it.draft || !el.isConnected
+            || it.renderPath !== 'physical' || ++attempts > 12) return;
+        // A new input event owns the main thread. Abandon this optional warm pass
+        // and let the next resize schedule a fresh one once the editor is quiet.
+        if (!backgroundAllowed()) return;
+        if (deadline.timeRemaining() < 10) {
+            it.warmFrame = window.requestIdleCallback(warm);
+            return;
+        }
+        const input = document.getElementById('send_textarea');
+        if (!input || preparingSelection(input)) return;
+        if (!step) {
+            step = parseFloat(getComputedStyle(input).lineHeight);
+            if (!(step >= 12 && step <= 96)) return;
+        }
+        height -= step;
+        const next = Math.round(height);
+        if (next < 40) return;
+        const radius = Math.min(r, next / 2);
+        const bezel = Math.max(2, Math.min(baseBezel, Math.min(w, next) * .2));
+        const thickness = S.pThickness * KIND.bar.thickK * (bezel / baseBezel);
+        getMaps(w, next, radius, { ...options, bezel, thickness });
+        controlCoreFilter('SourceGraphic', w, next, radius, options.controlBlur);
+        if (deadline.timeRemaining() >= 3) reflections.prepare(w, next, radius);
+        if (height - step >= 40) it.warmFrame = window.requestIdleCallback(warm);
+    };
+    it.warmFrame = window.requestIdleCallback(warm);
 }
 
 function buildFilter(it, w, h, r, el) {
@@ -1157,7 +1337,14 @@ function messageSurface(el, it, geo) {
         && largeWebViewMessage({ webView: true, kind: 'mes', width: geo.w, height: geo.h, dpr: devicePixelRatio, previous: it.iosClassic });
     it.iosClassic = iosClassic && CSS.supports('overflow', 'clip');
     el.classList.toggle('ilg-ios-classic-clip', it.iosClassic);
-    const viewportReady = it.iosClassic || (androidHost && it.largeWebView && CSS.supports('overflow', 'clip'));
+    // TT shrinks the WebView for a docked IME. Keep a long bubble's existing
+    // wallpaper and rim attached when it collapses into the native editor.
+    const boundedEditor = !it.largeWebView && !!it.backdropClip && !!geo?.bubbleReading
+        && root.classList.contains('ilg-tt-android') && S.engine === 'physical'
+        && it.backdrop.classList.contains('ilg-message-wallpaper-host')
+        && el.matches(':has(> .mes_block > .mes_text > #curEditTextarea.edit_textarea)');
+    el.classList.toggle('ilg-bounded-editor', boundedEditor);
+    const viewportReady = it.iosClassic || (androidHost && (it.largeWebView || boundedEditor) && CSS.supports('overflow', 'clip'));
     // The wide Android split needs the preset marker on its very first paint,
     // not after the debounced color pass changes the message's stacking context.
     if (androidHost && viewportReady && !it.widePresetPrepared && innerWidth >= 600) {
@@ -1207,11 +1394,12 @@ function messageSurface(el, it, geo) {
 function messageGeometry(el, w, h) {
     const geo = { w, h, r: w && h ? radiusOf(el, w, h) : 0 };
     if (S.bubbleStyle !== 'double' || w <= 0 || h <= 0) return geo;
-    // Guarded Android rows use the bounded outer plane instead of the ordinary two-filter path.
+    // The viewport class still reflects the previous size. messageSurface chooses
+    // the bounded or compact plane using the new dimensions in this same paint.
     const it = items.get(el);
     if (it?.kind !== 'mes' || !document.body.matches('body.bubblechat:not(.waifuMode, .no-blur)')
         || matchMedia('(forced-colors: active)').matches
-        || el.matches('.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay, .ilg-message-viewport')) return geo;
+        || el.matches('.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay')) return geo;
     geo.bubbleReading = true;
     return geo;
 }
@@ -1226,12 +1414,20 @@ function paintMany(list, reason, measured = null) {
         jobs.push(el);
     }
     if (flickerCapture) flickerCapture.messagePaints(reason, jobs.filter(el => items.get(el).kind === 'mes').length);
-    const geo = jobs.map(el => measured?.get(el) || measure(el));
+    // Moving out of view only retires active materials. A size change is
+    // handled independently by ResizeObserver. Always remeasure on entry.
+    const geo = jobs.map(el => {
+        const it = items.get(el);
+        if (ttMobile && reason === 'intersection' && !it.visible && it.lastBox
+            && !el.classList.contains('ilg-bounded-editor')) return it.lastBox;
+        return measured?.get(el) || measure(el);
+    });
     jobs.forEach((el, i) => paint(el, geo[i]));
 }
 function paint(el, geo) {
     const it = items.get(el);
     if (!it) return;
+    if (it.inputBox) { it.inputPair = false; it.inputBox = null; }
     if (it.kind === 'panel' && el.matches(HOST_MENU_SEL)) mountTrayHeading(el);
     if (!geo) {
         if (!el.isConnected) { untrack(el); return; }
@@ -1249,12 +1445,17 @@ function paint(el, geo) {
                 if (it.followMaterial) lensWallpaper.release(el);
                 reflections.release(el); webGlass.release(el);
                 it.filter?.remove(); it.filter = null; it.physical = null;
-                el.style.backdropFilter = ''; el.style.webkitBackdropFilter = '';
+                // The hidden TT fold menu only uses native blur. Keeping this
+                // value avoids two whole-chat style invalidations per toggle.
+                if (!(ttAndroid && el.id === 'ilg-fold-menu' && it.renderPath === 'blur')) {
+                    el.style.backdropFilter = ''; el.style.webkitBackdropFilter = '';
+                }
                 setPhys(el, it, false); it.renderPath = 'hidden';
             }
             return;
         }
     }
+    if (ttMobile && it.kind === 'mes') it.lastBox = geo;
     it.largeWebView = largeWebViewMessage({webView:androidHost,kind:it.kind,width:geo.w,height:geo.h,dpr:devicePixelRatio,previous:it.largeWebView});
     const surface = it.kind === 'mes' ? messageSurface(el, it, geo) : el;
     const boundedGlass = it.kind === 'mes' && el.classList.contains('ilg-message-bounded-glass');
@@ -1266,6 +1467,13 @@ function paint(el, geo) {
     el.classList.toggle('ilg-stable-composer', androidHost && el.classList.contains('ilg-composer-glass'));
     const control = it.kind === 'bar' && controlSurface(el);
     el.classList.toggle('ilg-control-surface', control);
+    // Retain one empty and one readable filter for the TT composer only.
+    // Each uses the normal engine keys to revalidate dimensions and settings.
+    const composerInput = control && ttMobile && (el.id === 'nonQRFormItems' || el.id === 'ilg-composer-input-glass');
+    if (composerInput) {
+        selectInputSlot(it, controlReadable(el));
+        if (ttAndroid) it.inputBox = geo;
+    }
     el.classList.toggle('ilg-control-readable', control && controlReadable(el));
     it.renderPath = 'pending'; it.fallbackReason = '';
     const composer = it.kind === 'panel' && composerGlassSurface(el);
@@ -1273,7 +1481,7 @@ function paint(el, geo) {
     const adapted = it.kind === 'clearPanel';
     const tabLens = el.classList.contains('ilg-composer-lens-glass');
     const wasFollowing = it.followMaterial;
-    const mergedTools = composer && root.classList.contains('ilg-merged-tools');
+    const mergedTools = composer && root.classList.contains('ilg-tool-panels');
     it.followMaterial = adapted || tabLens || mergedTools;
     el.classList.toggle('ilg-follow-material', it.followMaterial);
     const cssMode = cssGlassActive();
@@ -1327,7 +1535,7 @@ function paint(el, geo) {
                 const options = {
                     ...ARC_ONLY, profile: S.profile, ior: S.pIor, magnify: S.pMagnify,
                     bezel: Math.min(40, Math.max(2, S.pBezel * KIND.bar.bezelK)), thickness: Math.min(60, S.pThickness * KIND.bar.thickK),
-                    strength: S.pStrength * KIND.bar.k, aberration: Math.min(6, S.pAberration), blur: Math.min(1.5, KIND.bar.blur()),
+                    strength: S.pStrength * KIND.bar.k, aberration: Math.min(6, physicalSpread()), blur: Math.min(1.5, KIND.bar.blur()),
                     saturate: S.pSaturate, brightness: S.pBrightness, contrast: S.pContrast,
                 };
                 rim = { id: it.id + '-rim', radius: r, options, key: JSON.stringify(options) };
@@ -1376,7 +1584,7 @@ function paint(el, geo) {
         return;
     }
     // Apply the large-surface budget before allocating either reflections or SVG maps.
-    const guarded = it.largeWebView || stablePanel;
+    const guarded = it.largeWebView || boundedGlass || stablePanel;
     // Offscreen and guarded Android messages retain their CSS material.
     const stableMessage = it.kind === 'mes' && !androidHost && !isIOS && canRefract() && S.engine === 'physical';
     if (stableMessage) reflections.paintMessage(el, w, h, r, it.visible);
@@ -1389,6 +1597,7 @@ function paint(el, geo) {
         if (!refract && it.followMaterial && it.web) webGlass.release(el);
         webGlass.paint(el, it, { width: w, height: h,
             refract,
+            stableInput: composerInput && ttAndroid,
             backdropBlurLimit: nativeLens ? .4 : undefined,
             backdropBlurFloor: mergedTools ? blur : undefined,
             onBackdropRefraction: nativeLens ? active => el.classList.toggle('ilg-lens-refracts-labels', active) : null,
@@ -1422,7 +1631,7 @@ function paint(el, geo) {
     }
     const phys = refractAllowed(it) && S.engine === 'physical' && !guarded;
     if (guarded && refractAllowed(it)) {
-        it.fallbackReason = stablePanel ? 'webview-panel' : 'large-android-message';
+        it.fallbackReason = stablePanel ? 'webview-panel' : it.largeWebView ? 'large-android-message' : 'android-message-editor';
         // Legacy displacement still allocates a full-size filtered surface. Release it as well.
         it.filter?.remove(); it.filter = null; it.physical = null;
     }
@@ -1442,10 +1651,32 @@ function paint(el, geo) {
     }
     if (canRefract() && !isIOS) surface.style.webkitBackdropFilter = '';
     if (phys) {
+        // The light-input rule replaces the entire SVG backdrop. Skip both
+        // its raster work and its tree mutations while that rule applies.
+        if (composerInput && ttAndroid && it.draft && document.getElementById('form_sheld')?.classList.contains('ilg-tt-light-input')) {
+            it.renderPath = 'native-input';
+            return;
+        }
         it.renderPath = 'physical';
+        if (composerInput && separateInputCore && it.draft) selectDraftHeight(it, w, h);
         buildPhysical(it, el, w, h, r, lensBlur);
         if(sampleLens)lensWallpaper.paint(el, `url(#${it.id})`);
-        surface.style.backdropFilter = `url(#${it.id})` + reading;
+        // TT's original material uses the same two persistent input slots
+        // as the Web material, but its SVG references belong to this engine.
+        const value = `url(#${it.id})` + (it.physical?.splitCore ? ` url(#${it.inputCore.id})` : reading);
+        if (composerInput && ttAndroid) {
+            if (it.physical?.splitCore && !it.spareDraft && !surface.style.getPropertyValue('--ilg-second-filter')) {
+                // Bind both references together so the first wrap only flips a class.
+                const id = it.id + '-resize';
+                surface.style.setProperty('--ilg-second-filter', 'url(#' + id + ') url(#' + id + '-core)');
+            }
+            if (it.draft) surface.classList.toggle('ilg-draft-second', !!it.secondHeight);
+            const key = !it.draft ? '--ilg-empty-filter' : it.secondHeight ? '--ilg-second-filter' : '--ilg-draft-filter';
+            if (surface.style.getPropertyValue(key) !== value) surface.style.setProperty(key, value);
+            if (surface.style.backdropFilter !== 'var(--ilg-active-input-filter)') {
+                surface.style.backdropFilter = 'var(--ilg-active-input-filter)';
+            }
+        } else surface.style.backdropFilter = value;
         if (isIOS) surface.style.webkitBackdropFilter = `url(#${it.id})` + reading;
     } else if (!guarded && refractAllowed(it)) {
         it.renderPath = 'legacy';
@@ -1482,10 +1713,15 @@ const flushMesLate = () => { mesLateTimer = 0; const list = [...mesLate]; mesLat
 const ro = new ResizeObserver(entries => {
     const now = [], measured = new Map();
     const streaming = document.body.dataset.generating === 'true';
+    const deferred = streaming ? new Set() : null;
     // Read before messageRendering changes containment. ResizeObserver already
     // supplies border dimensions, so reading offsetWidth again would force layout.
     for (const e of entries) {
-        if (streaming && items.get(e.target)?.kind === 'mes') continue;
+        if (streaming && items.get(e.target)?.kind === 'mes'
+            && (!ttMobile || e.target.matches('.last_mes, :last-child') || e.target.querySelector(':scope > .ilg-tt-stream'))) {
+            deferred.add(e.target);
+            continue;
+        }
         const box = e.borderBoxSize?.length === 1 ? e.borderBoxSize[0] : null;
         if (box && getComputedStyle(e.target).writingMode === 'horizontal-tb') {
             const w = Math.round(box.inlineSize), h = Math.round(box.blockSize);
@@ -1494,10 +1730,33 @@ const ro = new ResizeObserver(entries => {
     }
     for (const e of entries) {
         messageRendering.resize(e.target, e.contentRect.height, e.contentRect.width);
-        if (streaming && items.get(e.target)?.kind === 'mes') { mesLate.add(e.target); continue; }
+        if (deferred?.has(e.target)) { mesLate.add(e.target); continue; }
+        const item = items.get(e.target);
+        // ResizeObserver reports each mount, keyboard resize and containment
+        // change. A fully painted, unchanged offscreen box needs no second pass.
+        if (ttMobile && item?.lastBox && !item.visible) {
+            const box = measured.get(e.target), prior = item.lastBox;
+            if (box.w === prior.w && box.r === prior.r && box.bubbleReading === prior.bubbleReading
+                && !e.target.classList.contains('ilg-bounded-editor')) {
+                if (box.h === prior.h) continue;
+                // Offscreen Android blur and tint are independent of height.
+                // Keep the new size for re-entry, but never bypass a change
+                // to the large-message guard, a hidden row or an editor.
+                if (box.h > 0 && prior.h > 0 && box.w > 0 && !item.largeWebView
+                    && (item.renderPath === 'web-compatible' || item.renderPath === 'blur')
+                    && androidHost && !item.backdropClip && !item.filter && !item.web
+                    && !largeWebViewMessage({webView:true,kind:'mes',width:box.w,height:box.h,dpr:devicePixelRatio})) {
+                    item.lastBox = box;
+                    continue;
+                }
+            }
+        }
         now.push(e.target);
     }
     if (now.length) paintMany(now, 'resize', measured);
+    if (ttMobile && now.some(el => el.id === 'nonQRFormItems' || el.id === 'ilg-composer-input-glass')) {
+        scheduleAdapt(undefined, ttAndroid && now.every(el => el.id === 'nonQRFormItems' || el.classList.contains('ilg-composer-glass')));
+    }
     flickerCapture?.geometry(measured);
     if (mesLate.size && !mesLateTimer) mesLateTimer = setTimeout(flushMesLate, MES_STREAM_GAP);
 });
@@ -1514,8 +1773,12 @@ const io = new IntersectionObserver(entries => {
         }
         if (!it || it.visible === e.isIntersecting) continue;
         it.visible = e.isIntersecting;
+        if (stableEdit) e.target.classList.toggle('ilg-avatar-near', it.visible);
         if (it.visible) visibleItems.add(e.target);
         else visibleItems.delete(e.target);
+        // Offscreen double bubbles already have their normal CSS backdrop.
+        // Keep it while passing through, without touching the row's inline style.
+        if (ttAndroid && scrollGlass.defer(e.target, it)) continue;
         changed.push(e.target);
     }
     if (enteringCards.length) classifyQueuedCards(enteringCards, 'intersection', changed);
@@ -1560,9 +1823,18 @@ function observeSurface(el, it) {
     }
     ro.observe(el);
     if (it.kind === 'mes') {
+        if (stableEdit) el.classList.toggle('ilg-avatar-near', it.visible);
         messageRendering.track(el); io.observe(el);
         flickerCapture?.messagePaints('mount', 1);
     }
+}
+function trackTabLens(el) {
+    if (!ttAndroid) return track(el, 'bar');
+    if (items.has(el) || !trackable(el)) return;
+    // The lens already has absolute positioning. Its first ResizeObserver
+    // entry supplies geometry before paint, after the host positions the menu.
+    const it = registerSurface(el, 'bar', false);
+    observeSurface(el, it);
 }
 function track(el, kind) {
     if (items.has(el) || !trackable(el)) return;
@@ -1577,10 +1849,12 @@ function glassBatchAvailable() {
     return S.enabled && (mobilePerformance || (S.engine === 'physical' && S.refract && S.refractMes && canRefract()
         && S.glassStyle !== 'liquid-web'));
 }
-function useNvwaMountExperiment() { return S.labPostMount === true && glassBatchAvailable(); }
+function useNvwaMountExperiment() { return (S.labPostMount === true || maxPerformance()) && glassBatchAvailable(); }
 function useChatLayoutOptimization() { return S.enabled && S.labCardLayout === true; }
 function syncChatHostPerformance() {
-    syncHostPerformance(S.enabled && S.labDepthScan === true, useChatLayoutOptimization());
+    const boost = maxPerformance();
+    setMapCacheBoost(boost);
+    syncHostPerformance(boost || (S.enabled && S.labDepthScan === true), boost || useChatLayoutOptimization(), S.enabled && ttMobile);
 }
 
 function trackMessages(elements) {
@@ -1595,8 +1869,8 @@ function trackMessages(elements) {
     const staticRows = list.map(el => getComputedStyle(el).position === 'static');
     list.forEach((el, i) => { if (staticRows[i]) positionSurface(el, states[i]); });
     const viewport = document.getElementById('chat').getBoundingClientRect();
-    // Keep the first glass paint on mobile's existing material path. Only the
-    // card classification after mount is split across frames on these hosts.
+    // Keep the first mobile glass paint in the original frame. Its geometry
+    // is reused if the initial resize reports exactly the same offscreen box.
     const coalesceMount = !mobilePerformance && useNvwaMountExperiment() && list.length >= 64;
     const geometries = list.map((el, i) => {
         const it = states[i];
@@ -1616,6 +1890,7 @@ function trackMessages(elements) {
 }
 
 function untrack(el) {
+    if (ttAndroid) scrollGlass.release(el);
     lensWallpaper.release(el);
     composerTools.release(el);
     releaseTrayHeading(el);
@@ -1626,8 +1901,15 @@ function untrack(el) {
     iosWallpaper.release(el);
     const it = items.get(el);
     if (!it) return;
+    mesLate.delete(el);
     it.contentObserver?.disconnect();
     it.filter?.remove();
+    if (it.warmFrame) window.cancelIdleCallback(it.warmFrame);
+    it.inputCore?.filter?.remove();
+    it.spareDraft?.filter?.remove();
+    it.spareDraft?.inputCore?.filter?.remove();
+    it.otherInput?.filter?.remove();
+    it.otherInput?.webFilter?.remove();
     if (it.backdrop) {
         webGlass.release(it.backdrop);
         messageWallpaper.release(it.backdrop);
@@ -1637,7 +1919,13 @@ function untrack(el) {
     ro.unobserve(el);
     io.unobserve(el);
     el.classList.remove('ilg-glass', 'ilg-sheen', 'ilg-clear', 'ilg-phys', 'ilg-adapted', 'ilg-message-backdrop', 'ilg-message-viewport', 'ilg-ios-classic-clip', 'ilg-message-bounded-glass', 'ilg-bounded-hit', 'ilg-control-surface', 'ilg-control-readable', 'ilg-css-surface', 'ilg-composer-liquid', 'ilg-stable-composer');
-    el.classList.remove('ilg-preset-glass', 'ilg-follow-material', 'ilg-lens-refracts-labels');
+    el.classList.remove('ilg-bounded-editor', 'ilg-avatar-near', 'ilg-preset-glass', 'ilg-follow-material', 'ilg-lens-refracts-labels');
+    if (it.draft !== undefined) {
+        el.classList.remove('ilg-draft-second');
+        el.style.removeProperty('--ilg-second-filter');
+        el.style.removeProperty('--ilg-draft-filter');
+        el.style.removeProperty('--ilg-empty-filter');
+    }
     if (el.id === 'nonQRFormItems') el.querySelectorAll('[data-ilg-input-tone]').forEach(action => delete action.dataset.ilgInputTone);
     el.style.backdropFilter = '';
     el.style.webkitBackdropFilter = '';
@@ -1653,8 +1941,25 @@ function untrack(el) {
 function scan() {
     if (!S.enabled) return;
     const inputSurfaces = S.composerLayout === 'split' ? '#nonQRFormItems > .ilg-composer-glass' : PILL_SEL;
-    document.querySelectorAll(S.islands ? inputSurfaces : '#top-bar, ' + inputSurfaces).forEach(el => track(el, 'bar'));
-    document.querySelectorAll(PANEL_SEL).forEach(el => track(el, 'panel'));
+    const bars = document.querySelectorAll(S.islands ? inputSurfaces : '#top-bar, ' + inputSurfaces);
+    const panels = document.querySelectorAll(PANEL_SEL);
+    if (browserST) {
+        // Register drawers together so class changes do not force layout between measurements.
+        const added = [];
+        for (const [nodes,kind] of [[bars,'bar'],[panels,'panel']]) {
+            for (const el of nodes) {
+                if (items.has(el) || !trackable(el)) continue;
+                const it = registerSurface(el, kind, true);
+                observeSurface(el, it);
+                added.push(el);
+            }
+        }
+        added.filter(el => getComputedStyle(el).position === 'static').forEach(el => positionSurface(el, items.get(el)));
+        if (added.length) paintMany(added, 'initial-surfaces');
+    } else {
+        bars.forEach(el => track(el, 'bar'));
+        panels.forEach(el => track(el, 'panel'));
+    }
     const bubble = document.body.classList.contains('bubblechat');
     const messages = document.querySelectorAll(`#chat ${MES_SEL}`);
     if (bubble) trackMessages(messages);
@@ -1665,7 +1970,11 @@ function scan() {
 let ballRefresh = null;
 function repaintAll() { paintMany([...items.keys()], 'global'); ballRefresh?.(); }
 function repaintVisible(reason) { paintMany([...visibleItems], reason); ballRefresh?.(); }
-function clearAll() { [...items.keys()].forEach(untrack); cache.clear(); clearMaps(); }
+function clearAll() {
+    [...items.keys()].forEach(untrack);
+    scrollGlass.settle();
+    cache.clear(); clearMaps();
+}
 
 // 顶栏分组悬浮岛：图标按功能分三组，每组后面画一块独立的玻璃。图标和抽屉面板都不动，抽屉是按整个图标区定位的
 const holder = document.getElementById('top-settings-holder');
@@ -2097,7 +2406,181 @@ appearancePanel.innerHTML = `<div class="ilg-appearance-heading"><div><strong>�
   <div class="ilg-appearance-custom"><fieldset class="ilg-text-choice"><legend>自定义壁纸字色</legend>${[['auto','自动'],['dark','深色'],['light','浅色']].map(([value,label]) => `<label><input type="radio" name="ilg-custom-text" value="${value}"><span>${label}</span></label>`).join('')}</fieldset><p class="ilg-appearance-hint">自动按壁纸选字色；首页保留柔白效果。</p><button type="button" class="ilg-choose-wallpaper"><span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1.5"/><path d="m4 17 5-5 4 4 3-3 5 5"/></svg>更换壁纸</span><svg class="ilg-wallpaper-arrow" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></button></div>
   <p class="ilg-appearance-status" role="status"></p>`;
 document.body.appendChild(appearancePanel);
-function appearanceMode() { return onToneWall() ? (decodeURIComponent(wallpaperUrl()).includes(TONE_WALLS.light) ? 'light' : 'dark') : 'custom'; }
+const wallKeys = {light:'dayWallpaper', dark:'nightWallpaper'};
+const wallFile = mode => S[wallKeys[mode]] || TONE_WALLS[mode];
+const validWall = file => typeof file === 'string' && !!file && !/[\\/\x00-\x1f]/.test(file) && file !== '.' && file !== '..';
+for (const key of Object.values(wallKeys)) if (!validWall(S[key])) S[key] = '';
+
+function appearanceMode() {
+    const url = wallpaperUrl();
+    if (!url || chatBgLocked()) return 'custom';
+    const file = wallpaperKey(url).split('/').pop();
+    if (S.tone === 'auto' && S.customWallpaper && wallpaperKey(S.customWallpaper) === wallpaperKey(url)) return 'custom';
+    const preferred = wantTone() || S.tone;
+    for (const mode of [preferred,'light','dark']) {
+        if (Object.hasOwn(wallKeys,mode) && file === wallFile(mode)) return mode;
+    }
+    return file === TONE_WALLS.light ? 'light' : file === TONE_WALLS.dark ? 'dark' : 'custom';
+}
+
+async function readWallpaperLibrary() {
+    const response = await fetch('/api/backgrounds/all', {
+        method:'POST', headers:ctx.getRequestHeaders(), body:'{}', cache:'no-store',
+        signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(12000) : undefined,
+    });
+    if (!response.ok) throw Error('background-library');
+    return new Set([...wallpaperInventory(await response.json())].filter(validWall));
+}
+
+const wallPicker = document.createElement('div');
+wallPicker.className = 'ilg-wall-picker';
+const wallStatus = document.createElement('p');
+wallStatus.className = 'ilg-group-note';
+wallStatus.setAttribute('role','status');
+const wallpaperControls = new Map();
+const wallHint = '点图片更换壁纸。新图片请先上传到酒馆的「背景」。';
+const wallThumbnail = file => ctx.getThumbnailUrl?.('bg',file) || '/thumbnail?type=bg&file='+encodeURIComponent(file);
+const defaultThumbnail = mode => new URL('./walls/'+encodeURIComponent(TONE_WALLS[mode]),import.meta.url).href;
+for (const [mode,title,defaultName] of [['light','白天壁纸','瓷白'],['dark','黑夜壁纸','墨黑']]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = 'ilg-wall-'+mode;
+    button.setAttribute('aria-haspopup','dialog');
+    button.innerHTML = '<img alt="" loading="lazy"><span>'+appearanceSvg(mode)+title+'</span>';
+    const preview = button.querySelector('img');
+    preview.onerror = () => { preview.alt = '预览不可用'; };
+    wallpaperControls.set(mode,{button,preview,title,defaultName});
+    button.addEventListener('click', () => openWallGallery(mode));
+    wallPicker.append(button);
+}
+function syncWallPicker() {
+    for (const [mode,{button,preview,title,defaultName}] of wallpaperControls) {
+        const selected = S[wallKeys[mode]];
+        const file = wallFile(mode);
+        if (preview.dataset.file === file) continue;
+        preview.dataset.file = file;
+        preview.alt = '';
+        preview.src = selected ? wallThumbnail(file) : defaultThumbnail(mode);
+        button.setAttribute('aria-label','更换'+title+'，当前为'+(selected || defaultName));
+        appearancePanel.style.setProperty('--ilg-preview-'+mode,'url('+JSON.stringify(preview.src)+')');
+    }
+}
+function refreshWallPicker() {
+    syncWallPicker();
+    wallStatus.textContent = chatBgLocked() ? '当前聊天背景已锁定。日夜设置会保存，不更改锁定背景。' : wallHint;
+}
+
+async function openWallGallery(mode) {
+    const studio = wallPicker.closest('dialog');
+    const {title,defaultName} = wallpaperControls.get(mode);
+    const selected = S[wallKeys[mode]];
+    const gallery = document.createElement('dialog');
+    gallery.className = 'ilg-wall-gallery';
+    gallery.setAttribute('aria-labelledby','ilg-gallery-title');
+    gallery.innerHTML = '<div class="ilg-gallery-head"><strong id="ilg-gallery-title"></strong>'
+        + '<button type="button" aria-label="关闭壁纸选择" autofocus>×</button></div>'
+        + '<div class="ilg-gallery-grid"></div><div role="status">正在读取背景库…</div>';
+    gallery.querySelector('strong').textContent = '选择'+title;
+    const grid = gallery.querySelector('.ilg-gallery-grid');
+    const status = gallery.querySelector('[role="status"]');
+    const close = () => gallery.close();
+    gallery.querySelector('button').onclick = close;
+    gallery.addEventListener('click', event => {
+        if (event.target !== gallery) return;
+        const r = gallery.getBoundingClientRect();
+        if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) close();
+    });
+    // Keep the workbench open when the gallery receives Escape or Android Back.
+    gallery.addEventListener('cancel', event => event.stopPropagation());
+    studio.addEventListener('close',close,{once:true});
+    const observer = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+        for (const entry of entries) if (entry.isIntersecting && gallery.open) {
+            observer.unobserve(entry.target);
+            entry.target.src = entry.target.dataset.src;
+        }
+    },{root:grid,rootMargin:'140px 0px'}) : null;
+    gallery.addEventListener('close', () => {
+        observer?.disconnect();
+        studio.removeEventListener('close',close);
+        gallery.remove();
+    },{once:true});
+    studio.append(gallery);
+    gallery.showModal();
+
+    function tile(file) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.value = file;
+        button.title = file || '默认 · '+defaultName;
+        button.setAttribute('aria-label',button.title);
+        button.setAttribute('aria-pressed',String(file === selected));
+        const img = document.createElement('img');
+        img.alt = '';
+        img.decoding = 'async';
+        img.onerror = () => {
+            img.remove();
+            button.textContent = button.title;
+        };
+        button.append(img);
+        if (file) {
+            img.dataset.src = wallThumbnail(file);
+            if (observer) observer.observe(img);
+            else { img.loading = 'lazy'; img.src = img.dataset.src; }
+        } else {
+            img.src = defaultThumbnail(mode);
+            const label = document.createElement('span');
+            label.textContent = button.title;
+            button.append(label);
+        }
+        button.onclick = () => {
+            close();
+            if (file !== selected) void chooseToneWallpaper(mode,file);
+        };
+        return button;
+    }
+    grid.append(tile(''));
+    try {
+        const files = await readWallpaperLibrary();
+        if (!gallery.open) return;
+        files.delete(TONE_WALLS[mode]);
+        const missing = selected && !files.has(selected);
+        const tiles = document.createDocumentFragment();
+        if (selected && files.delete(selected)) tiles.append(tile(selected));
+        for (const file of files) tiles.append(tile(file));
+        grid.append(tiles);
+        if (missing) status.textContent = '原壁纸已不在背景库，请重新选择。';
+        else if (grid.childElementCount === 1) status.textContent = '请先在酒馆的「背景」里上传图片。';
+        else status.hidden = true;
+    } catch {
+        if (gallery.open) status.textContent = '背景库读取失败，请关闭选图后重试。';
+    }
+}
+async function chooseToneWallpaper(mode,file) {
+    const previous = S[wallKeys[mode]];
+    if ((chatBgLocked() || !S.enabled) && previous && !S.previousToneWall) {
+        // The global file can differ from the visible chat-specific wallpaper.
+        S.previousToneWall = wallFile(wantTone() || (S.tone === 'dark' ? 'dark' : 'light'));
+    }
+    const current = appearanceMode();
+    const active = (wantTone() || current) === mode;
+    if (current === 'custom' && !chatBgLocked()) rememberCustomWallpaper(wallpaperUrl());
+    S[wallKeys[mode]] = file;
+    syncWallPicker();
+    ctx.saveSettingsDebounced();
+    if (!S.enabled || chatBgLocked() || !active) {
+        wallStatus.textContent = chatBgLocked() ? '已保存。当前聊天的锁定背景保持不变。' : '已保存，切到对应外观时使用。';
+        return;
+    }
+    wallStatus.textContent = '正在切换壁纸…';
+    const ok = await selectAppearance(mode,true);
+    if (ok === false && S[wallKeys[mode]] === file) {
+        S[wallKeys[mode]] = previous;
+        syncWallPicker();
+        ctx.saveSettingsDebounced();
+    }
+    if (ok !== undefined) wallStatus.textContent = ok ? wallHint : '切换失败，已保留原设置。请检查图片是否仍在背景库。';
+}
+
 function normalizeReadingStyle(value) { return ['warm', 'classic', 'moon', 'sunny'].includes(value) ? value : 'warm'; }
 function applyReadingStyle() {
     S.readingStyle = normalizeReadingStyle(S.readingStyle);
@@ -2108,13 +2591,17 @@ function normalizeCustomTextTone(value) { return ['auto', 'dark', 'light'].inclu
 function wallpaperKey(value) {
     try { return decodeURIComponent(new URL(value, location.href).pathname); } catch { return ''; }
 }
+function isPreviousWall(url) {
+    return !!S.previousToneWall && wallpaperKey(url).split('/').pop() === S.previousToneWall;
+}
 function rememberCustomWallpaper(url) {
-    if (!url || onToneWall() || S.customWallpaper === url) return;
+    if (!url || chatBgLocked() || onToneWall() || S.customWallpaper === url || isPreviousWall(url)) return;
     // Only preserve a background already selected by the host; do not fetch or interpolate user content into HTML.
     S.customWallpaper = url;
     ctx.saveSettingsDebounced();
 }
 function syncAppearancePanel() {
+    syncWallPicker();
     appearancePanel.querySelectorAll('[name="ilg-glass-style"]').forEach(el => { el.checked = el.value === S.glassStyle; });
     document.querySelectorAll('[name="ilg-composer-layout"]').forEach(el => { el.checked = el.value === S.composerLayout; });
     const hint = appearancePanel.querySelector('.ilg-web-style-hint');
@@ -2140,7 +2627,7 @@ function syncToneBtn() {
     toneIcon.title = label;
     toneIcon.setAttribute('aria-label', label);
     if (toneIcon.dataset.mode !== mode) { toneIcon.dataset.mode = mode; toneIcon.innerHTML = appearanceSvg(mode); }
-    syncAppearancePanel();
+    if (!browserST || document.getElementById('ilg-studio')?.open) syncAppearancePanel();
 }
 function closeAppearancePanel(focus = false) { studioUI?.close(focus); }
 
@@ -2148,7 +2635,7 @@ function closeAppearancePanel(focus = false) { studioUI?.close(focus); }
 // 按钮本身和 data-preset / aria-pressed 不变，点击和“当前是哪档”的判断照旧。
 const PRESET_NOTES = {
     natural: ['自然弧度', '边缘只放大，不扭曲'], ultra: ['超清透', '最薄的边，几乎看不见'], depth: ['清透立体', '清透，带一点厚度'],
-    thin: ['轻薄', '折射轻，玻璃更薄'], standard: ['标准', '中等折射和厚度'], thick: ['厚玻璃', '更厚，边缘更明显'], extreme: ['夸张', '最强折射和色散'],
+    thin: ['轻薄', '折射轻，玻璃更薄'], standard: ['标准', '中等折射和厚度'], thick: ['厚玻璃', '更厚，边缘更明显'], extreme: ['夸张', singlePassAvailable ? '最强折射，弧度明显' : '最强折射和色散'],
 };
 function presetCards() {
     // 放大镜截面没有厚度参数，用弧面宽度折一个；放大倍数折成折射强度
@@ -2302,7 +2789,7 @@ function ballSdfOn() {
 function ballMaterial() {
     const R0 = ballSize() / 2, web = webStyleEnabled();
     const key = [web ? 'w' : 'p', R0, web ? normalizeWebPreset(S.webPreset)
-        : [S.profile, S.pIor, S.pMagnify, S.pBezel, S.pThickness, S.pStrength, S.pAberration, S.barBlur, S.pSaturate, S.pBrightness, S.pContrast].join(',')].join('|');
+        : [S.profile, S.pIor, S.pMagnify, S.pBezel, S.pThickness, S.pStrength, physicalSpread(), S.barBlur, S.pSaturate, S.pBrightness, S.pContrast].join(',')].join('|');
     if (ballMat?.key === key) return ballMat;
     if (web) {
         const preset = normalizeWebPreset(S.webPreset);
@@ -2311,7 +2798,7 @@ function ballMaterial() {
         const k = KIND.bar;
         ballMat = { key, kind: 'phys', R0, angle: S.pLight, o: {
             profile: S.profile, ior: S.pIor, magnify: S.pMagnify, bezel: S.pBezel * k.bezelK, thickness: S.pThickness * k.thickK,
-            strength: S.pStrength * k.k, aberration: S.pAberration, blur: k.blur(), saturate: S.pSaturate, brightness: S.pBrightness, contrast: S.pContrast, ...ARC_ONLY } };
+            strength: S.pStrength * k.k, aberration: physicalSpread(), blur: k.blur(), saturate: S.pSaturate, brightness: S.pBrightness, contrast: S.pContrast, ...ARC_ONLY } };
     }
     return ballMat;
 }
@@ -2486,7 +2973,7 @@ function applyBall() {
     ['form_sheld', 'top-bar', 'extensionTopBar', 'extensionConnectionProfiles'].forEach(id => { const el = document.getElementById(id); if (el) ballRO.observe(el); });
     restoreBall();
 }
-function openAppearancePanel() { closeFoldMenu(); syncAppearancePanel(); studioUI?.open('glass'); }
+function openAppearancePanel() { closeFoldMenu(); ensurePanel(); studioUI?.open('glass'); }
 function applyToneBtn() {
     if (!S.enabled || !S.toneBtn) { toneBtn.remove(); return; }
     const before = document.getElementById('persona-management-button');
@@ -2494,12 +2981,12 @@ function applyToneBtn() {
     syncToneBtn();
 }
 const wallThumb = tone => [...document.querySelectorAll('#bg_menu_content .bg_example, .bg_example')]
-    .find(n => n.getAttribute('bgfile') === TONE_WALLS[tone]);
+    .find(n => n.getAttribute('bgfile') === wallFile(tone) && n.getAttribute('custom') !== 'true');
 function customWallThumb() {
     const key = wallpaperKey(S.customWallpaper || '');
     return key && [...document.querySelectorAll('.bg_example')].find(el => {
         const file = el.getAttribute('bgfile') || '';
-        return file && (wallpaperKey(file) === key || key.endsWith('/' + file));
+        return el.getAttribute('custom') !== 'true' && file && (wallpaperKey(file) === key || key.endsWith('/' + file));
     });
 }
 function nextAppearanceMode() {
@@ -2520,26 +3007,40 @@ function finishAppearance(outcome, mode, details={}) {
     interactionDiagnostics.mark('appearance-result', {mode, outcome, ...details});
 }
 // ST's exported settings loader saves through the host even when its gallery is filtered or absent.
-// Clone every existing background preference and change only the selected owned file.
-async function selectVerifiedBundledWallpaper(mode, selection) {
+// Only select files verified in the host library. Preserve the host's other preferences.
+async function selectVerifiedWallpaper(file, selection) {
     try {
         const backgrounds=await import('/scripts/backgrounds.js');
         if(selection!==appearanceSelection||!S.enabled)return {ok:false,code:'superseded'};
         if(chatBgLocked())return {ok:false,code:'chat-background-locked'};
+        if (typeof backgrounds.applyGlobalBackground === 'function') {
+            if (!backgrounds.getSystemBackgroundEntries?.().some(entry => entry.filename === file)) {
+                await backgrounds.refreshSystemBackgroundEntries?.();
+                if (selection !== appearanceSelection || !S.enabled || chatBgLocked()) return {ok:false,code:'superseded'};
+            }
+            await backgrounds.applyGlobalBackground(file);
+            return {ok:true};
+        }
         if(typeof backgrounds.loadBackgroundSettings!=='function'||!backgrounds.background_settings||typeof backgrounds.background_settings!=='object')return {ok:false,code:'native-api-unavailable'};
-        const file=TONE_WALLS[mode];if(!file)return {ok:false,code:'native-api-unavailable'};
+
         const url=typeof backgrounds.getBackgroundPath==='function'?backgrounds.getBackgroundPath(file):'backgrounds/'+encodeURIComponent(file);
         backgrounds.loadBackgroundSettings({background:{...backgrounds.background_settings,name:file,url:'url('+JSON.stringify(url)+')'}});
         if(wallpaperKey(wallpaperUrl()).split('/').pop()!==file)return {ok:false,code:'background-not-applied'};
         return {ok:true};
     } catch {return {ok:false,code:'native-selection-failed'};}
 }
-async function selectAppearance(mode) {
+async function selectAppearance(mode, keepPolicy = false) {
+    if (!S.enabled || chatBgLocked()) {
+        finishAppearance('unavailable',mode,{route:'host-settings',code:'chat-background-locked'});
+        syncAppearancePanel();
+        if (chatBgLocked()) toastr.warning('当前聊天的背景已锁定，请先在酒馆背景面板解锁。');
+        return false;
+    }
     const selection = ++appearanceSelection;
     lastAppearanceAction = {mode, outcome:'requested'};
     interactionDiagnostics.mark('appearance-request', {mode});
     const current = wallpaperUrl();
-    if (current && !onToneWall()) rememberCustomWallpaper(current);
+    if (!keepPolicy && current && !onToneWall()) rememberCustomWallpaper(current);
     let thumb, nativeApplied=false;
     if (mode === 'custom') {
         thumb = customWallThumb();
@@ -2549,23 +3050,46 @@ async function selectAppearance(mode) {
             openWallpaperPicker();
             return;
         }
+    } else if (S[wallKeys[mode]]) {
+        const file = wallFile(mode);
+        let files;
+        try { files = await readWallpaperLibrary(); } catch { /* Keep the last working wallpaper. */ }
+        if (selection !== appearanceSelection || !S.enabled || file !== wallFile(mode)) return;
+        if (keepPolicy && wantTone() && wantTone() !== mode) return;
+        if (!files?.has(file) || chatBgLocked()) {
+            finishAppearance('unavailable',mode);
+            syncAppearancePanel();
+            toastr.warning('找不到所选壁纸或当前聊天已锁定，请检查日夜壁纸设置。');
+            return false;
+        }
+        const result = await selectVerifiedWallpaper(file,selection);
+        if (selection !== appearanceSelection || !S.enabled || chatBgLocked()) return;
+        nativeApplied = result.ok;
+        if (!nativeApplied) thumb = wallThumb(mode);
+        if (!nativeApplied && !thumb) {
+            finishAppearance('unavailable',mode);
+            syncAppearancePanel();
+            toastr.warning('酒馆未能切换壁纸，请重新选择。');
+            return false;
+        }
     } else {
         thumb = wallThumb(mode);
         if (!thumb) {
             toastr.info('正在检查并恢复配套壁纸…','NVWA 液态玻璃');
             const result=await ensureWalls();
             if(selection!==appearanceSelection||!S.enabled){interactionDiagnostics.mark('appearance-result',{mode,outcome:'superseded'});return;}
-            if(!result.ok){finishAppearance('unavailable',mode);toastr.warning('配套壁纸恢复未完成，请检查网络或宿主的背景上传功能，再点一次重试。','NVWA 液态玻璃');return;}
+            if(!result.ok){finishAppearance('unavailable',mode);toastr.warning('配套壁纸恢复未完成，请检查网络或宿主的背景上传功能，再点一次重试。','NVWA 液态玻璃');return false;}
             thumb=wallThumb(mode);
             if(!thumb){
-                const selected=await selectVerifiedBundledWallpaper(mode,selection);
+                const selected=await selectVerifiedWallpaper(TONE_WALLS[mode],selection);
                 if(selection!==appearanceSelection||!S.enabled)return;
-                if(!selected.ok){finishAppearance('unavailable',mode,{route:'host-settings',code:selected.code});toastr.warning(selected.code==='chat-background-locked'?'当前聊天的背景已锁定，请在酒馆背景面板中切换或先解除锁定。':'配套壁纸已在背景库，但当前宿主未完成切换，请导出兼容诊断。','NVWA 液态玻璃');return;}
+                if(!selected.ok){finishAppearance('unavailable',mode,{route:'host-settings',code:selected.code});toastr.warning(selected.code==='chat-background-locked'?'当前聊天的背景已锁定，请在酒馆背景面板中切换或先解除锁定。':'配套壁纸已在背景库，但当前宿主未完成切换，请导出兼容诊断。','NVWA 液态玻璃');return false;}
                 nativeApplied=true;
             }
         }
     }
-    S.tone = mode === 'custom' ? 'auto' : mode;
+    if (!S.enabled || chatBgLocked() || selection !== appearanceSelection) return false;
+    if (!keepPolicy || !wantTone()) S.tone = mode === 'custom' ? 'auto' : mode;
     toneOverride = null;
     thumb?.click();
     finishAppearance('dispatched', mode, {route:nativeApplied?'host-settings':'thumbnail'});
@@ -2574,6 +3098,7 @@ async function selectAppearance(mode) {
     if (select) select.value = S.tone;
     document.querySelectorAll('.ilg-settings [data-tone]').forEach(el => { el.hidden = el.dataset.tone !== S.tone; });
     ctx.saveSettingsDebounced();
+    return true;
 }
 toneIcon.addEventListener('click', () => { void selectAppearance(nextAppearanceMode()); });
 appearancePanel.querySelector('.ilg-choose-wallpaper').addEventListener('click', openWallpaperPicker);
@@ -2716,7 +3241,7 @@ function setQrOpen(open) {
 }
 qrToggle.addEventListener('click', () => setQrOpen(!root.classList.contains('ilg-qr-open')));
 qrToggle.addEventListener('keydown', e => {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setQrOpen(!root.classList.contains('ilg-qr-open')); }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); qrToggle.click(); }
     if (e.key === 'Escape') setQrOpen(false);
 });
 
@@ -2963,19 +3488,24 @@ function sampleCustomWallpaper(url) {
     if (wallpaperToneCache.size > 8) wallpaperToneCache.delete(wallpaperToneCache.keys().next().value);
     return sample;
 }
-let toneRequest = 0;
+let toneRequest = 0, lastToneUrl = null;
+function refreshWallSurfaces() {
+    if (iosWallpaperRequested()) iosWallpaper.refresh();
+    lensWallpaper.refresh();
+    messageWallpaper.refresh();
+}
 
 function wallpaperUrl() {
     for (const id of ['bg_custom', 'bg1']) {
         const el = document.getElementById(id);
         // 先读行内样式：酒馆给壁纸切换加了 0.375s 渐变，渐变期间 computed 值还是旧图
-        const m = el && /url\(["']?(.*?)["']?\)/.exec(el.style.backgroundImage || getComputedStyle(el).backgroundImage || '');
-        if (m) return m[1];
+        const m = el && /url\((?:"([^"]*)"|'([^']*)'|([^)]*))\)/.exec(el.style.backgroundImage || getComputedStyle(el).backgroundImage || '');
+        if (m) return m[1] || m[2] || m[3] || '';
     }
     return '';
 }
 // 自动明暗：默认“按时间”（白天 dayStart–dayEnd 点用瓷白，其余用墨黑），也可以“跟随系统”。
-// 只在当前壁纸本来就是瓷白 / 墨黑这两张之一时才替你换壁纸；用的是自己的壁纸，或者本聊天锁定了背景（点缩略图会改写聊天里存的背景），就不碰，明暗照旧按壁纸亮度判断
+// 自动切换只接管日夜壁纸。保留普通自定义背景与聊天锁定背景。
 const sysDark = matchMedia('(prefers-color-scheme: dark)');
 let toneOverride = null; // 手动临时换过：{ tone, base }，base 是当时的自动结果，自动结果一变就作废
 function wantTone() {
@@ -2987,12 +3517,11 @@ function wantTone() {
     return null;
 }
 function onToneWall() {
-    let name = wallpaperUrl().split('/').pop() || '';
-    try { name = decodeURIComponent(name); } catch { /* 文件名里有怪字符就按原样比 */ }
-    return Object.values(TONE_WALLS).includes(name);
+    return appearanceMode() !== 'custom';
 }
 // 酒馆每次换聊天都会换一个新的 chat_metadata 对象，开头缓存的 ctx 里那份是旧的，所以每次现取
 const chatBgLocked = () => !!SillyTavern.getContext().chatMetadata?.custom_background;
+let autoWallRequest = '';
 function followTone() {
     const want = wantTone();
     if (!want || !S.enabled) { toneOverride = null; return; }
@@ -3000,25 +3529,42 @@ function followTone() {
         if (toneOverride.base === want) return;
         toneOverride = null;
     }
-    if ((lightBg ? 'light' : 'dark') === want || !onToneWall() || chatBgLocked()) return;
-    wallThumb(want)?.click();
+    if (chatBgLocked() || (!onToneWall() && !isPreviousWall(wallpaperUrl()))) return;
+    if (wallpaperKey(wallpaperUrl()).split('/').pop() === wallFile(want)) {
+        if (lightBg !== (want === 'light')) void applyTone();
+        return;
+    }
+    const key = want + ':' + wallFile(want);
+    if (autoWallRequest === key) return;
+    autoWallRequest = key;
+    void selectAppearance(want,true).finally(() => {
+        if (autoWallRequest === key) autoWallRequest = '';
+    });
 }
 async function applyTone() {
     const request = ++toneRequest, url = wallpaperUrl(), custom = !!url && !onToneWall();
-    if(iosWallpaperRequested())iosWallpaper.refresh();
-    lensWallpaper.refresh();
-    messageWallpaper.refresh();
+    if (S.enabled && !chatBgLocked() && isPreviousWall(url) && wallKeys[S.tone] && wallFile(S.tone) !== S.previousToneWall && !autoWallRequest) {
+        autoWallRequest = 'unlock';
+        void selectAppearance(S.tone,true).finally(() => { if (autoWallRequest === 'unlock') autoWallRequest = ''; });
+    }
+    lastToneUrl = url;
+    refreshWallSurfaces();
     if (currentWallpaperSample?.url !== url) currentWallpaperSample = null;
     let sampled = null;
     root.classList.toggle('ilg-custom-wallpaper', S.enabled && custom);
     if (S.enabled && custom) rememberCustomWallpaper(url);
+    if (S.previousToneWall && !chatBgLocked() && url && !isPreviousWall(url)) {
+        S.previousToneWall = '';
+        ctx.saveSettingsDebounced();
+    }
     let nextLight;
     if (custom) {
         S.customTextTone = normalizeCustomTextTone(S.customTextTone);
         const sample = await sampleCustomWallpaper(url);
         sampled = sample?.raster ? {url,raster:sample.raster} : null;
         nextLight = S.customTextTone === 'dark' ? true : S.customTextTone === 'light' ? false : sample ? sample.dark >= sample.light : lightBg;
-    } else if (S.tone === 'light' || S.tone === 'dark') nextLight = S.tone === 'light';
+    } else if (onToneWall()) nextLight = appearanceMode() === 'light';
+    else if (S.tone === 'light' || S.tone === 'dark') nextLight = S.tone === 'light';
     else nextLight = url ? (await sampleLuminance(url)) > 0.6 : false;
     if (request !== toneRequest || url !== wallpaperUrl()) return;
     currentWallpaperSample = sampled;
@@ -3109,6 +3655,7 @@ function applyBubbleStyle() {
 }
 function applyRoot() {
     syncChatHostPerformance();
+    syncInputComparison();
     if (!S.enabled || !S.float) keyboard.clear();
     else keyboard.refresh();
     applyBubbleStyle();
@@ -3126,9 +3673,11 @@ function applyRoot() {
     root.classList.toggle('ilg', S.enabled);
     const ttPlatform = window.__TAURITAVERN_HOST__?.platform;
     root.classList.toggle('ilg-tt-mobile', S.enabled && (ttPlatform === 'android' || ttPlatform === 'ios'));
+    root.classList.toggle('ilg-tt-android', S.enabled && ttPlatform === 'android');
     root.classList.toggle('ilg-webview-edit', S.enabled && stableEdit);
     S.composerLayout = normalizeComposerLayout(S.composerLayout);
-    composerTools.setEnabled(S.enabled && S.composerLayout !== 'classic');
+    applyQrFold();
+    composerTools.setEnabled(S.enabled, S.composerLayout === 'classic');
     syncComposerLayout({root, enabled:S.enabled, layout:S.composerLayout, release:untrack});
     root.classList.toggle('ilg-clear-optics', S.enabled);
     root.classList.toggle('ilg-css-glass', cssGlassActive());
@@ -3152,13 +3701,13 @@ function applyRoot() {
     root.classList.toggle('ilg-avline', S.enabled && S.avatar === 'line');
     messageActions.sync();
     root.classList.toggle('ilg-orb-on', S.enabled && S.orb);
+    root.classList.toggle('ilg-unify-toasts', S.enabled && S.unifyToasts === true);
     root.classList.toggle('ilg-panel-read', S.enabled && S.panelRead);
     installMessageIcons();
     applyTone();
     applySurfaceSettings();
     applyToneBtn();
     applyFold();
-    applyQrFold();
     syncHome();
     queueThink();
     requestAnimationFrame(scheduleFloor);
@@ -3183,6 +3732,12 @@ function applyRoot() {
 // 输入框高度变化时同步底部留白；仅在扩展启用且宿主允许自动滚动时保持贴底
 const form = document.getElementById('form_sheld');
 const chatEl = document.getElementById('chat');
+if (ttAndroid) {
+    chatEl.addEventListener('scroll', () => scrollGlass.scroll(chatEl), { passive: true });
+    for (const type of ['touchstart', 'touchend', 'touchcancel']) {
+        chatEl.addEventListener(type, scrollGlass.touch, { passive: true, capture: true });
+    }
+}
 const messageActions = createMessageActions(chatEl);
 const messageRendering = createMessageRendering(chatEl, {
     onReset(el) { if (items.has(el)) { ro.unobserve(el); ro.observe(el); } },
@@ -3190,12 +3745,27 @@ const messageRendering = createMessageRendering(chatEl, {
 });
 const cardClarity = createCardTextClarity(chatEl);
 let formResizeRaf = 0;
+// A non-inherited length limits wrap/unwrap to the surfaces that use it.
+// Keep the original inherited variable for hosts without typed properties.
+function formHeightStyle() {
+    if (globalThis.__TAURITAVERN_HOST__?.platform !== 'android' || !globalThis.CSS?.registerProperty) return root.style;
+    const sheet = document.createElement('style');
+    sheet.textContent = `
+        @property --ilg-form-h { syntax: "<length>"; inherits: false; initial-value: 64px; }
+        html.ilg.ilg-tt-android :is(#chat, #options .options-content, #extensionsMenu, #qr--bar,
+            .ilg-scrim-bottom, #top-settings-holder > .drawer > .drawer-content, #chat > .ilg-recent) {}`;
+    document.head.append(sheet);
+    const rule = sheet.sheet?.cssRules[1];
+    if (!rule?.style) { sheet.remove(); return root.style; }
+    return rule.style;
+}
+const heightStyle = formHeightStyle();
 function updateFormSpace() {
     formResizeRaf = 0;
     const height = `${form.offsetHeight}px`;
-    if (root.style.getPropertyValue('--ilg-form-h') === height) return;
-    const atBottom = chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < 40;
-    root.style.setProperty('--ilg-form-h', height);
+    if (heightStyle.getPropertyValue('--ilg-form-h') === height) return;
+    const atBottom = !ttBoundedChat(chatEl) && chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < 40;
+    heightStyle.setProperty('--ilg-form-h', height);
     if (S.enabled && ctx.powerUserSettings?.auto_scroll_chat_to_bottom && atBottom) chatEl.scrollTop = chatEl.scrollHeight;
 }
 // Changing chat geometry inside this observer can re-trigger a shallower host observer.
@@ -3207,7 +3777,7 @@ const keyboard = createKeyboard({
     input: () => document.activeElement?.matches('#qr--bar .ilg-quick-search input')
         ? document.activeElement : document.getElementById('send_textarea'),
 });
-const readingAnchor = createReadingAnchor({ chat: chatEl, enabled: () => S.enabled, stableEdit, iosViewport: isIOS });
+const readingAnchor = createReadingAnchor({ chat: chatEl, enabled: () => S.enabled, stableEdit, iosViewport: isIOS, androidTT: window.__TAURITAVERN_HOST__?.platform === 'android' });
 const typographyStudio = createTypographyStudio({root, chat:chatEl, settings:S, save:()=>ctx.saveSettingsDebounced(),
     setBase:()=>{ applyReadingStyle(); syncAppearancePanel(); typographyStudio.ui.dispatchEvent(new Event('ilg-type-applied',{bubbles:true})); }});
 
@@ -3236,8 +3806,8 @@ new MutationObserver(muts => {
 // visible surface mid-transition also rebinds the live Android backdrop filters.
 const materialClasses = ['bubblechat', 'no-blur', 'waifuMode', 'movingUI', 'noShadows', 'reduced-motion',
     'documentstyle', 'big-avatars', 'square-avatars', 'rounded-avatars', 'hideChatAvatars'];
-const androidMaterialState = () => materialClasses.filter(name => document.body.classList.contains(name)).join(' ');
-let bodyMaterial = androidHost && androidMaterialState();
+const materialState = () => materialClasses.filter(name => document.body.classList.contains(name)).join(' ');
+let bodyMaterial = materialState();
 let bodyBubbleMode = document.body.classList.contains('bubblechat');
 new MutationObserver(muts => {
     const bubble = document.body.classList.contains('bubblechat');
@@ -3258,8 +3828,8 @@ new MutationObserver(muts => {
             n.querySelectorAll?.('.ilg-glass').forEach(untrack);
         });
     }
-    if (rescan && androidHost) {
-        const next = androidMaterialState();
+    if (rescan && (androidHost || browserST)) {
+        const next = materialState();
         if (next === bodyMaterial && !bubbleChanged) return;
         bodyMaterial = next;
     }
@@ -3347,15 +3917,33 @@ function viewportDiagnostic() {
     return{layout:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},visual:vv?{width:vv.width,height:vv.height,offsetTop:vv.offsetTop,offsetLeft:vv.offsetLeft,scale:vv.scale}:null,
         composerFocused:document.activeElement===document.getElementById('send_textarea'),keyboard:keyboard.status(),chat:{scrollTop:chatEl.scrollTop,scrollHeight:chatEl.scrollHeight,clientHeight:chatEl.clientHeight,readingAnchor:readingAnchor.status()},composer:rect('nonQRFormItems'),form:rect('form_sheld'),ball:{shown:S.enabled&&S.floatBall,keyboardHidden:root.classList.contains('ilg-kb-open'),rect:rect('ilg-ball')},
         rendering:{iosCompatible:iosMaterialActive(),engineRequested:S.engine,largeWebViewMessages:large,largeAndroidMessages:large,boundedMessageBackdrops:bounded,messageWallpaper:messageWallpaper.status(),paths,surfaces},
+        scrollGlass:ttAndroid ? scrollGlass.status() : undefined,
         typography:{mode:!S.enabled||!S.font?'host':androidHost?'system':'unified',status:document.fonts?.status||'unavailable',...fontActivity},
         appearance:{requested:S.tone,actual:appearanceMode(),lightThumbnail:!!wallThumb('light'),darkThumbnail:!!wallThumb('dark'),customThumbnail:!!customWallThumb(),chatBackgroundLocked:chatBgLocked(),lastAction:lastAppearanceAction},
-        wallpapers:bundledWallpapers.status(),wallpaperRefraction:iosWallpaper.status(),workers:{reflections:reflections.status(),ball:((({mode,reason,suspended,pending,failures})=>({mode,reason,suspended,pending,failures}))(ballGlass.status()))},lighting:lighting.status(),captureNote:'Frame intervals describe page callbacks, not display flicker detection'};
+        wallpapers:bundledWallpapers.status(),wallpaperRefraction:iosWallpaper.status(),ttPerformance:ttPerformance.status(),workers:{reflections:reflections.status(),ball:((({mode,reason,suspended,pending,failures})=>({mode,reason,suspended,pending,failures}))(ballGlass.status()))},lighting:lighting.status(),captureNote:'Frame intervals describe page callbacks, not display flicker detection'};
+}
+// The comparison is temporary. It never writes the saved preference.
+let inputComparison = null;
+function syncInputComparison() {
+    const light = inputComparison === null ? (maxPerformance() || S.ttLightInput === true) : inputComparison === 'light';
+    const form = document.getElementById('form_sheld');
+    const active = ttAndroid && S.enabled && light;
+    if (!form || form.classList.contains('ilg-tt-light-input') === active) return;
+    form.classList.toggle('ilg-tt-light-input', active);
+    // A switch or the end of a comparison may need a full-size lens immediately.
+    const bar = document.getElementById(S.composerLayout === 'split' ? 'ilg-composer-input-glass' : 'nonQRFormItems');
+    const item = items.get(bar);
+    if (!item) return;
+    item.inputPair = false;
+    if (S.enabled && item.renderPath === 'native-input') paint(bar);
 }
 const CAPTURE_SCENARIOS = {
+    ...(ttAndroid ? {inputGlass:['输入框玻璃对照', ['开始后马上点输入框，输入几个字，保持键盘打开。', '输入框聚焦且有字后，剩余时间均分为原版、轻量、原版三段。请让文字留在框里，不要发送、删除或滚动。', '结束时自动恢复设置，点击“导出诊断”查看记录。']]} : {}),
     general: ['综合交互', ['上下滑动聊天几次，停一下，再来回滑动。', '拖动悬浮小球几次，观察是否跟手；未开启小球时可跳过。', '点输入框打几个字，收起键盘，再拖动一次小球。']],
     menus: ['输入框菜单 / 卡顿', ['若通常用久才变慢，先正常使用到变慢，再点击开始采集。', '点击输入框左侧的“＋”，等菜单显示后关闭，重复两三次。', '再点击魔法棒图标，打开、关闭两三次，尽量在 15 秒内完成。', '采集结束后点击提示条的“导出诊断”，把下载的 TXT 文件发回。']],
     appearance: ['黑白切换 / 壁纸', ['点击右上角的太阳、月亮或调色盘图标。', '连续切换两三次；如提示正在恢复壁纸，留在页面等待结果。', '观察壁纸和文字颜色是否变化，以及有没有错误提示。']],
     rendering: ['屏闪 / 折射', ['停在原来会闪的卡片处，先静止约 3 秒，观察静止时是否也闪。', '上下滑动这张卡片几次，再停住，观察屏闪或卡顿出现的时机。', '方便时另录约 10 秒视频；反馈时说明静止、滚动或打字时是否闪。']],
+    typing: ['打字 / 退格 / 滚动', ['在聊天输入框输入或粘贴几行测试文字。', '长按选中文字，等复制菜单出现，再点一下取消选区。', '长按退格跨行删空，再上下滑动聊天，结束后点“导出诊断”。']],
     keyboard: ['键盘 / 拖动', ['拖动悬浮小球几次，观察是否跟手；先确认小球已开启。', '点输入框打几个字，观察输入框有没有被键盘挡住。', '收起键盘，再拖动小球，观察位置和跟手是否恢复。']],
 };
 function updateCaptureInstructions() {
@@ -3377,17 +3965,29 @@ function captureBadge() {
     badge.querySelector('[data-action="main"]').addEventListener('click',()=>{if(interactionDiagnostics.status().recording)interactionDiagnostics.stop('manual');else exportCompatibilityDiagnostic();});
     badge.querySelector('[data-action="close"]').addEventListener('click',()=>badge.remove());document.body.append(badge);return badge;
 }
-const interactionDiagnostics=createInteractionDiagnostics({snapshot:viewportDiagnostic,onProgress(progress){
-    const badge=captureBadge();badge.querySelector('span').textContent='采集中 · '+Math.ceil(progress.remainingMs/1000)+' 秒';badge.querySelector('[data-action="main"]').textContent='提前结束';badge.querySelector('[data-action="close"]').hidden=true;
+const interactionDiagnostics=createInteractionDiagnostics({snapshot:viewportDiagnostic,
+    onInputPhase(phase) {
+        inputComparison = phase;
+        syncInputComparison();
+    },
+    hasFocusedDraft: () => inputMaterialReadable && document.activeElement?.id === 'send_textarea',
+    onProgress(progress){
+    const badge=captureBadge();badge.querySelector('span').textContent=progress.comparing?'玻璃对照中 · 保留几字':progress.typing?'正在采集打字与滚动':('采集中 · '+Math.ceil(progress.remainingMs/1000)+' 秒');badge.querySelector('[data-action="main"]').textContent='提前结束';badge.querySelector('[data-action="close"]').hidden=true;
 },onFinish(result){
     const missing=result.coverage.missing.length;
-    const labels={optionsMenu:'打开加号菜单',extensionsMenu:'打开魔法棒菜单',chatScroll:'滚动聊天',ballDrag:'拖动小球',composerInput:'输入文字',visualViewportChange:'视口变化',appearanceAttempt:'外观切换'};
+    const labels={focusedDraft:'保持输入框有字且聚焦',optionsMenu:'打开加号菜单',extensionsMenu:'打开魔法棒菜单',chatScroll:'滚动聊天',ballDrag:'拖动小球',composerInput:'输入文字',composerDelete:'删除文字',visualViewportChange:'视口变化',appearanceAttempt:'外观切换'};
     const reason=result.quality.fullDuration?'15 秒采集完成':({manual:'已手动提前结束',hidden:'切到后台，采集已中断',pagehide:'离开页面，采集已中断',disabled:'美化已关闭，采集已停止',exported:'已在导出时提前结束'}[result.reason]||'采集已提前结束');
     const text=reason+'（实际 '+(result.durationMs/1000).toFixed(1)+' 秒）。'+(missing?'未记录到：'+result.coverage.missing.map(key=>labels[key]||key).join('、')+'。建议按上方步骤重新采集；如果已复现问题，也可导出这次结果。':'点击屏幕提示条的“导出诊断”，把下载的 TXT 文件发回即可。');
     const scenario=document.getElementById('ilg-capture-scenario');if(scenario)scenario.disabled=false;
+    const lightSwitch=document.getElementById('ilg-opt-ttLightInput');
+    if(lightSwitch) lightSwitch.disabled=maxPerformance();
     const status=document.getElementById('ilg-capture-state');if(status)status.textContent=text;
     const button=document.getElementById('ilg-capture-start');if(button)button.textContent='重新采集 15 秒';
-    const badge=captureBadge();badge.querySelector('span').textContent=missing?'采集结束 · 有未测操作':'采集结束';badge.querySelector('[data-action="main"]').textContent='导出诊断';badge.querySelector('[data-action="close"]').hidden=false;
+    const badge=captureBadge();badge.querySelector('span').textContent=missing?'采集结束 · 有未测操作':'采集结束';
+    if (result.comparison && !missing) {
+        const values=result.comparison.map(p=>p.meanMs+'ms');
+        badge.querySelector('span').textContent='平均间隔 · 原 / 轻 / 原 '+values.join(' / ');
+    }badge.querySelector('[data-action="main"]').textContent='导出诊断';badge.querySelector('[data-action="close"]').hidden=false;
 }});
 
 function describeFlickerState(nodeNumber, sizeOf, intersectionOf) {
@@ -3419,7 +4019,7 @@ function describeFlickerState(nodeNumber, sizeOf, intersectionOf) {
         if (el) controls[key] = surface(el,items.get(el));
     }
     return {chat:{children:chatEl.childElementCount, size:sizeOf(chatEl) || null, bubble:document.body.classList.contains('bubblechat'),
-            noBlur:document.body.classList.contains('no-blur'), home:homeOn, owner:externalMessageRendering(chatEl) ? 'baibai' : 'nvwa',
+            noBlur:document.body.classList.contains('no-blur'), home:homeOn, owner:messageRendering.status().owner,
             externalScroll:externalScrollControl(chatEl), readingAnchor:readingAnchor.status()},
         formSize:sizeOf(form) || null, fontsLoading:document.fonts?.status === 'loading', messages, controls};
 }
@@ -3501,11 +4101,16 @@ function iosTrialReport() {
         '折射引擎: ' + ENGINE_NAMES.refraction,
         '界面轮廓计算: ' + JSON.stringify(reflections.status()),
         '消息渲染: ' + JSON.stringify(messageRendering.status()),
+        ...(ttMobile ? ['TT 聊天虚拟化: ' + JSON.stringify(ttChatSurfaceStatus(chatEl))] : []),
+        '物理折射贴图缓存: ' + JSON.stringify(mapCacheStatus()),
+        '聊天优化: ' + JSON.stringify({ttMaxPerformance:maxPerformance(),ttLightInput:ttAndroid && (maxPerformance() || S.ttLightInput===true),scrollGlass:ttAndroid && scrollGlass.status(),bridge:getHostPerformanceCapabilities(), batch:useNvwaMountExperiment(),
+            ttStreamStyles:ttStreamStyles ?? null, activeStreams:ttStreamParents.size}),
         '悬浮球计算: ' + JSON.stringify((({mode, reason, suspended, active, pending, workerFrames, syncFrames, coalesced, failures, cacheEntries}) => ({mode, reason, suspended, active, pending, workerFrames, syncFrames, coalesced, failures, cacheEntries}))(ballGlass.status())),
         '配套壁纸恢复: ' + JSON.stringify(bundledWallpapers.status()),
         '视口与键盘: ' + JSON.stringify(viewportDiagnostic()),
         '短时交互采集: ' + JSON.stringify(interactionDiagnostics.report()),
         '控件材质: ' + S.glassStyle,
+        ...(S.glassStyle === 'original' && S.engine === 'physical' ? ['映卿参数: ' + JSON.stringify({profile:S.profile,bezel:S.pBezel,strength:S.pStrength,aberration:S.pAberration,effectiveAberration:physicalSpread(),barBlur:S.barBlur})] : []),
         'Web 预设: ' + WEB_PRESETS[S.webPreset].label,
         '状态: ' + statusText(),
         '消息玻璃: ' + (document.body.classList.contains('bubblechat') ? '按气泡消息及背景设置绘制' : '未使用气泡样式；不影响顶栏和输入框'),
@@ -3626,6 +4231,7 @@ function buildPanel() {
     <div data-engine="physical">
       <div class="ilg-sub">一键预设（从清到重，点完再用下面的滑块细调）</div>
       <div class="ilg-presets">${presetCards()}</div>
+      <label class="checkbox_label" for="ilg-opt-ttDispersion" hidden><input type="checkbox" id="ilg-opt-ttDispersion"><span>三色折射</span></label>
       <div class="ilg-row"><label for="ilg-opt-profile"><span>边缘截面</span></label>
         <select id="ilg-opt-profile" class="text_pole">
           <option value="lens">放大镜（边缘只放大，不扭曲）</option>
@@ -3683,11 +4289,13 @@ function buildPanel() {
     tiltControls.querySelector('#ilg-tilt-calibrate').addEventListener('click', requestMobileTilt);
     const captureControls=document.createElement('div');captureControls.id='ilg-interaction-diagnostics';captureControls.className='ilg-tilt-controls';
     captureControls.innerHTML='<label for="ilg-capture-scenario">这次要复测什么？</label><select id="ilg-capture-scenario" class="text_pole">'+Object.entries(CAPTURE_SCENARIOS).map(([key,[label]])=>'<option value="'+key+'">'+label+'</option>').join('')+'</select><p class="ilg-capture-instruction-title">点击开始后，回到聊天按顺序操作：</p><ol id="ilg-capture-steps"></ol><p class="ilg-capture-export-help">采集中请留在酒馆页面，不要刷新或切后台。15 秒后自动结束，点击屏幕提示条的“导出诊断”，把下载的 TXT 发回即可。</p><button type="button" id="ilg-capture-start" aria-describedby="ilg-capture-steps ilg-capture-state">开始 15 秒采集</button><p id="ilg-capture-state" role="status" aria-live="polite">准备好后点击开始，设置面板会自动收起。想采满 15 秒，请不要重复点击“提前结束”。</p><p class="ilg-capture-privacy">仅手动采集，不记录聊天正文、输入内容或私人壁纸地址，不自动上传。</p>';
+    captureControls.querySelector('select').value='general';
     captureControls.querySelector('select').addEventListener('change',updateCaptureInstructions);
     captureControls.querySelector('button').addEventListener('click',()=>{
         if(interactionDiagnostics.status().recording){interactionDiagnostics.stop('manual');return;}
         if(!S.enabled || flickerCapture)return;
         if(interactionDiagnostics.start({scenario:captureControls.querySelector('select').value})){
+            if (inputComparison !== null) document.getElementById('ilg-opt-ttLightInput').disabled=true;
             captureControls.querySelector('select').disabled=true;
             captureControls.querySelector('button').textContent='提前结束采集';
             captureControls.querySelector('#ilg-capture-state').textContent='正在采集。请按上方步骤操作，15 秒后自动结束；结束后点击屏幕提示条的“导出诊断”。';
@@ -3696,7 +4304,7 @@ function buildPanel() {
     });
     wrap.querySelector('.inline-drawer-content').append(createFlickerControls(), captureControls);
     typographyStudio.ui.addEventListener('ilg-type-applied', () => { bookmarkNotice = ''; undoAppearance = null; syncSavedAppearance(); });
-    studioUI = createSettingsPanel({ host, content: wrap, appearance: appearancePanel, typography: typographyStudio.ui, version: BUILD_VERSION, settings: S, engines: ENGINE_NAMES });
+    studioUI = createSettingsPanel({ host, content: wrap, appearance: appearancePanel, typography: typographyStudio.ui, version: BUILD_VERSION, settings: S, engines: ENGINE_NAMES, wallPicker, wallStatus, refreshWallPicker, beforeOpen: syncAppearancePanel });
     updateCaptureInstructions();
 
     document.getElementById('ilg-opt-iosReportCopy').textContent = '导出兼容诊断 TXT';
@@ -3778,6 +4386,19 @@ function buildPanel() {
         syncBubbleBlur();
         ctx.saveSettingsDebounced();
     });
+    const dispersion = document.getElementById('ilg-opt-ttDispersion');
+    const syncDispersion = () => {
+        dispersion.closest('label').hidden = !singlePassAvailable;
+        dispersion.checked = !!S.ttDispersion;
+        const slider = document.getElementById('ilg-opt-pAberration');
+        slider.closest('.ilg-row').hidden = S.engine !== 'physical' || (singlePassAvailable && !dispersion.checked);
+    };
+    dispersion.addEventListener('change', () => {
+        S.ttDispersion = dispersion.checked;
+        syncDispersion();
+        queueGlassSettings();
+        ctx.saveSettingsDebounced();
+    });
     const sync = () => {
         syncBubbleBackground();
         syncChatFont();
@@ -3807,6 +4428,7 @@ function buildPanel() {
         wrap.querySelectorAll('[data-profile]').forEach(n => {
             if (n.dataset.profile !== (S.profile === 'lens' ? 'lens' : 'snell')) n.hidden = true;
         });
+        syncDispersion();
         markPresets();
         const iosControl = document.getElementById('ilg-opt-iosSvgTrial');
         iosControl.closest('label').hidden = !isIOS;
@@ -3816,23 +4438,32 @@ function buildPanel() {
         document.getElementById('ilg-opt-compatibilityMode').value = S.compatibilityMode === 'blur' ? 'blur' : 'auto';
         document.getElementById('ilg-compat-hint').textContent = compatibilityHint();
         document.getElementById('ilg-status').textContent = statusText();
+        const boost = maxPerformance();
+        for (const key of ['ttMaxPerformance','ttLightInput','ttFastScroll']) {
+            const control = document.getElementById('ilg-opt-' + key);
+            control.closest('label').hidden = !ttAndroid;
+            if (key === 'ttMaxPerformance') continue;
+            control.disabled = boost || (key === 'ttLightInput' && inputComparison !== null);
+            if (boost) control.checked = true;
+        }
         const hostPerformance = getHostPerformanceCapabilities();
         const availability = {
-            labDepthScan: S.enabled,
+            labDepthScan: S.enabled && (hostPerformance.depthScan || hostPerformance.messageTags),
             labPostMount: glassBatchAvailable(),
-            labCardLayout: S.enabled,
+            labCardLayout: S.enabled && hostPerformance.keyboard,
         };
         for (const [key, available] of Object.entries(availability)) {
             const control = document.getElementById(`ilg-opt-${key}`);
-            control.disabled = !available;
-            control.closest('label').classList.toggle('ilg-row-off', !available);
+            control.disabled = !available || boost;
+            if (boost) control.checked = !!available;
+            control.closest('label').classList.toggle('ilg-row-off', control.disabled);
             control.setAttribute('aria-describedby', 'ilg-performance-status');
         }
         const availableScans = [hostPerformance.depthScan && '楼层', hostPerformance.messageTags && '角色标签',
             hostPerformance.keyboard && '键盘控件'].filter(Boolean);
         document.getElementById('ilg-performance-status').textContent = availableScans.length
             ? `宿主已接入 ${availableScans.join('、')}。选项在下次渲染聊天时生效。`
-            : '玻璃优化可直接使用。楼层、标签和键盘扫描由酒馆原生处理，接入对应能力后自动应用已保存的选项。';
+            : '楼层、角色标签和键盘控件由宿主处理。灰色开关保留原有偏好，接入对应功能后生效。普通正文默认减少布局读取。';
         refreshCompanionTheme();
         studioUI?.sync();
         syncSavedAppearance();
@@ -3874,10 +4505,14 @@ function buildPanel() {
         clearAll(); applyRoot(); sync(); ctx.saveSettingsDebounced();
     });
     document.getElementById('ilg-opt-tone').addEventListener('change', e => {
+        ++appearanceSelection;
         S.tone = e.target.value;
         toneOverride = null;
         wrap.querySelectorAll('[data-tone]').forEach(n => { n.hidden = n.dataset.tone !== S.tone; });
-        applyTone(); ctx.saveSettingsDebounced();
+        if (isPreviousWall(wallpaperUrl()) && !chatBgLocked() && S.enabled && wallKeys[S.tone]) void selectAppearance(S.tone,true);
+        else if (wantTone() && (S.dayWallpaper || S.nightWallpaper) && !chatBgLocked() && S.enabled) void selectAppearance(wantTone(),true);
+        else void applyTone();
+        ctx.saveSettingsDebounced();
     });
     ['dayStart', 'dayEnd'].forEach(k => document.getElementById(`ilg-opt-${k}`).addEventListener('change', e => {
         const v = Math.round(Number(e.target.value));
@@ -3940,9 +4575,32 @@ function buildPanel() {
             ctx.saveSettingsDebounced();
             return;
         }
+        if (k === 'ttMaxPerformance') {
+            syncChatHostPerformance();
+            syncInputComparison();
+            scrollGlass.settle();
+            sync();
+            ctx.saveSettingsDebounced();
+            return;
+        }
+        if (k === 'ttFastScroll') {
+            scrollGlass.settle();
+            ctx.saveSettingsDebounced();
+            return;
+        }
+        if (k === 'ttLightInput') {
+            syncInputComparison();
+            ctx.saveSettingsDebounced();
+            return;
+        }
         if (k === 'mobileTilt') {
             if (S.mobileTilt) requestMobileTilt();
             else { syncMobileTilt(); ctx.saveSettingsDebounced(); }
+            return;
+        }
+        if (k === 'unifyToasts') {
+            root.classList.toggle('ilg-unify-toasts', S.enabled && S.unifyToasts);
+            ctx.saveSettingsDebounced();
             return;
         }
         if (k === 'firstLineIndent') {
@@ -4133,10 +4791,16 @@ function inputActionTones(bar, lumAt) {
 }
 // 合并滚动与流式输出的采样；最后一次请求仍会补采，先读完所有表面再更新样式。
 const ADAPT_INTERVAL = 100;
-let adaptRaf = 0, adaptTimer = 0, adaptLast = -Infinity;
+let adaptRaf = 0, adaptTimer = 0, adaptLast = -Infinity, adaptInputOnly = false;
 // 滚动时 100ms 采一次；流式输出合并补采。按钮只量可见项，所有采样完成后再批量写入。
-function scheduleAdapt(interval) {
-    if (adaptRaf || adaptTimer || !S.enabled) return;
+function scheduleAdapt(interval, inputOnly = false) {
+    if (!S.enabled) return;
+    if (adaptRaf || adaptTimer) {
+        // Scroll, viewport and settings requests must still refresh every bar.
+        if (!inputOnly) adaptInputOnly = false;
+        return;
+    }
+    adaptInputOnly = inputOnly;
     // 流式输出时酒馆每吐一段字都会自动滚一下，按 100ms 采样就等于不停逼浏览器重算整页样式；
     // 生成期间顶栏下面的内容几乎不会突然变色，放宽到 1.2 秒一次，生成结束后的下一次滚动恢复正常节奏
     const gap = Math.max(typeof interval === 'number' ? interval : ADAPT_INTERVAL, document.body.dataset.generating === 'true' ? 1200 : 0);
@@ -4146,10 +4810,10 @@ function scheduleAdapt(interval) {
             adaptRaf = 0;
             if (!S.enabled) return;
             adaptLast = performance.now();
-            const bars = S.islands && islands.length ? islands : [document.getElementById('top-bar')];
+            const bars = adaptInputOnly ? [] : S.islands && islands.length ? islands : [document.getElementById('top-bar')];
             const input = document.querySelector(PILL_SEL);
             const lumAt = createBackdropSampler(readWallpaperBackdrop());
-            const floor = document.getElementById('ilg-floor');
+            const floor = adaptInputOnly ? null : document.getElementById('ilg-floor');
             const samples = [...bars, ...(floor && !floor.hidden ? [floor] : []), input].map(bar => adaptBar(bar,lumAt));
             const actionTones = inputActionTones(input,lumAt), iconTones = topIconTones(bars,lumAt);
             for (const sample of samples) {
@@ -4209,6 +4873,13 @@ function flashFloor() {
 function visibleFloor() {
     const bar = document.getElementById('top-bar');
     const chat = document.getElementById('chat');
+    if (ttMobile && floorDirty && chat && chat.scrollTop + chat.clientHeight >= chat.scrollHeight - 8) {
+        const lastRow = chat.lastElementChild;
+        if (lastRow?.matches('.mes[mesid]') && lastRow.getClientRects().length) {
+            const id = Number(lastRow.getAttribute('mesid'));
+            if (Number.isFinite(id)) return id;
+        }
+    }
     if (floorDirty) {
         // 隐藏的楼层（首页、文档模式或插件隐藏）没有坐标，建表时一次筛掉，二分时就不必逐条回退
         floorMessages = chat ? [...chat.querySelectorAll('.mes[mesid]')].filter(m => m.getClientRects().length) : [];
@@ -4257,7 +4928,7 @@ function paintFloor() {
     if (floorChip.textContent !== label) {
         floorChip.setAttribute('aria-label', `当前读到第 ${id} 楼，点击回到最新一楼`);
         floorChip.textContent = label;
-        flashFloor();
+        if (!ttMobile || !floorChip.classList.contains('is-on')) flashFloor();
     }
 }
 function scheduleFloor() { if (!floorRaf) floorRaf = requestAnimationFrame(paintFloor); }
@@ -4411,8 +5082,12 @@ window.addEventListener('resize', hideRangeValue);
 document.addEventListener('visibilitychange', () => { if (document.hidden) hideRangeValue(); });
 // 酒馆读预设时是直接改 value（不发 input 事件），所以打开抽屉、切预设之后再统一刷一遍
 document.addEventListener('click', e => { if (e.target.closest?.('.drawer-toggle, .inline-drawer-toggle') && ownsHostControl(e.target)) requestAnimationFrame(paintRanges); }, true);
+let rangeRefreshTimer;
 ['APP_READY', 'SETTINGS_LOADED', 'OAI_PRESET_CHANGED_AFTER', 'PRESET_CHANGED'].forEach(t => {
-    if (ctx.eventTypes[t]) ctx.eventSource.on(ctx.eventTypes[t], () => setTimeout(paintRanges, 50));
+    if (ctx.eventTypes[t]) ctx.eventSource.on(ctx.eventTypes[t], () => {
+        clearTimeout(rangeRefreshTimer);
+        rangeRefreshTimer = setTimeout(paintRanges, 50);
+    });
 });
 
 // 思考小球：三种“模型在想”的时刻都换成一颗转动的点阵球
@@ -4503,6 +5178,9 @@ new MutationObserver(muts => {
 // 标上 .ilg-lit / .ilg-dim，CSS 把那一块的字色变量和酒馆的字影换成配它底色的一套。
 // 半透明的底按叠加亮度判断；可访问消息 iframe 的字影由 card-clarity.js 独立处理。
 const cardDirty = new Set();
+// Invalidated on structural or attribute changes. Never rescan the full
+// TT preview merely because its last text node gained another character.
+const plainStreamCards = new WeakSet();
 let cardTimer = 0;
 const parseRgba = s => { const m = s && s.match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(/[\s,/]+/).filter(Boolean).map(Number); return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 }; };
 const lumOf = c => (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) / 255;
@@ -4604,6 +5282,14 @@ const cardColors = (el, cs) => {
 const CARD_PANELS = 'div, section, article, aside, details, summary, dialog, button, [role="dialog"], [role="button"], [role="menu"], [role="listbox"], [role="option"]';
 const CARD_CHOICES = 'button, select, option, input[type="button"], input[type="submit"], [role="button"], [role="option"]';
 const CARD_RENDERER_CANDIDATES = 'iframe, ' + CARD_PANELS + ', ' + CARD_CHOICES;
+function plainTTWord(node) {
+    return node.localName === 'span' && node.className === 'text_segment'
+        && node.attributes.length === 1 && !node.firstElementChild;
+}
+function onlyTTWords(nodes) {
+    for (const node of nodes) if (node.nodeType !== 3 && !plainTTWord(node)) return false;
+    return true;
+}
 function applyCardMarkers(texts) {
     // A temporary editor should keep the message layout chosen for its rendered content.
     texts = texts.filter(text => !text.firstElementChild?.classList.contains('edit_textarea'));
@@ -4616,12 +5302,16 @@ function applyCardMarkers(texts) {
         // messageProse only contributes to inlineCard when inlineStatus is true.
         // Layout/style reads for fixed overlays and authored colors still run below.
         canHaveInlineStatus: !!text.querySelector(CARD_RENDERER_CANDIDATES),
+        // Keep the row's contrast classification, but never write into TT's live blocks.
+        streaming: !!text.parentElement?.classList.contains('ilg-tt-stream'),
     }));
     // Hosts can emit prose as text + <br> siblings of a status panel, with no <p>.
     // Read direct text only: labels inside authored/interactive children are not story text.
     const directProse = el => [...el.childNodes].some(node => node.nodeType === 3 && /[\p{L}\p{N}]/u.test(node.nodeValue));
     texts.forEach((text,i) => {
         const state = messages[i];
+        if (state.streaming && !state.canHaveInlineStatus) plainStreamCards.add(text);
+        else if (state.streaming) plainStreamCards.delete(text);
         if (!state.canHaveInlineStatus) return;
         if (!text.closest('[data-nvwa-style="author"]')
             && directProse(text) && text.getClientRects().length) state.messageProse = true;
@@ -4630,6 +5320,9 @@ function applyCardMarkers(texts) {
     while (level.length) {
         const updates = [], next = [];
         for (const { parent, base, state, inFlow, anchor, insideCard } of level) for (const k of parent.children) {
+            // Authors can supply styled spans. Only omit TT's
+            // unadorned per-word wrappers, which never own a card surface.
+            if (state.streaming && plainTTWord(k)) continue;
             const cs = getComputedStyle(k);
             const visible = cs.display !== 'none' && cs.visibility !== 'hidden';
             const staysInFlow = inFlow && (cs.position === 'static' || cs.position === 'relative');
@@ -4674,7 +5367,7 @@ function applyCardMarkers(texts) {
                 }
             }
             const lum = c ? lumOf(c) * c.a + base * (1 - c.a) : base;
-            updates.push({ element: k, surface, lit: !!c && lum > 0.62 && !light, dim: !!c && lum < 0.38 && light });
+            if (!state.streaming) updates.push({ element: k, surface, lit: !!c && lum > 0.62 && !light, dim: !!c && lum < 0.38 && light });
             if (k.children.length) next.push({
                 parent: k, base: lum, state, inFlow: staysInFlow,
                 anchor: staysInFlow && cs.position === 'relative' ? k : anchor,
@@ -4774,7 +5467,8 @@ function boundedCardHit(row, text) {
 // 改为在 MutationObserver 里打标记：它在本次脚本改完 DOM 后、页面重算样式前执行，标记和新文字同一帧生效，不会闪。
 const PROSE_MARKS = ['ilg-prose', 'ilg-indentable', 'ilg-type-prose'];
 const PROSE_SEL = ':scope > :is(p, ul, ol, blockquote)';
-const RICH_PROSE = 'img, iframe, video, audio, svg, canvas, button, input, select, textarea, table, details, div, [class], [style], [role]';
+// ST and TT wrap words in plain fade-in spans until streaming finishes.
+const RICH_PROSE = 'img, iframe, video, audio, svg, canvas, button, input, select, textarea, table, details, div, [class]:not(span[class="text_segment"]), [style], [role]';
 const RICH_INDENT = 'img, iframe, video, audio, svg, canvas, button, input, select, textarea, table, details, div, [role="button"]';
 const hasElements = nodes => {
     for (const node of nodes) if (node.nodeType === 1) return true;
@@ -4783,7 +5477,79 @@ const hasElements = nodes => {
 const freshProseClasses = new Set(['ilg-prose', 'ilg-prose ilg-type-prose',
     'ilg-prose ilg-indentable', 'ilg-prose ilg-type-prose ilg-indentable']);
 const ownClassesOnly = el => [...el.classList].every(c => PROSE_MARKS.includes(c));
+const ttStreamParents = new Set();
+let ttStreamStyles;
+// TT observes every attribute inside .mes_text. Extend only our own selectors
+// once, preserving their specificity, media queries and position in the cascade.
+function enableTTStreamStyles() {
+    if (ttStreamStyles !== undefined) return ttStreamStyles;
+    if (!CSS.supports('selector(p:has(span))')) return ttStreamStyles = false;
+    const sheet = [...document.styleSheets].find(s => s.href && new URL(s.href).pathname === window.__ilgLoaded + 'style.css');
+    if (!sheet) return false;
+    const bare = '.ilg-tt-stream > .mes_text > :is(p,ul,ol,blockquote):not([class],[style])';
+    const selectors = {
+        'ilg-prose': bare + ':not(:has(' + RICH_PROSE + '))',
+        'ilg-type-prose': bare + ':not([id],[role],:has(' + RICH_PROSE + ',code,pre,kbd,samp,[id]))',
+        'ilg-indentable': bare + ':is(p):not(:has(' + RICH_INDENT + '))',
+    };
+    const changes = [];
+    function collect(rules) {
+        for (const rule of rules) {
+            if (rule.type === CSSRule.IMPORT_RULE) {
+                if (rule.href.split(/[?#]/)[0].endsWith('typography.css') && rule.styleSheet) collect(rule.styleSheet.cssRules);
+            } else if (rule.type === CSSRule.STYLE_RULE) {
+                const before = rule.selectorText;
+                const after = before.replace(/\.(ilg-prose|ilg-type-prose|ilg-indentable)(?![\w-])/g,
+                    (mark, name) => ':is(' + mark + ',:where(' + selectors[name] + '))');
+                if (before !== after) changes.push({rule, before, after});
+            } else if (rule.cssRules) collect(rule.cssRules);
+        }
+    }
+    try {
+        collect(sheet.cssRules);
+        if (!changes.some(({before}) => before.includes('.ilg-type-prose') && before.includes('.ilg-type-page'))) return false;
+        for (const {rule, after} of changes) {
+            rule.selectorText = after;
+            if (!rule.selectorText.includes('.ilg-tt-stream')) throw Error('Unsupported streaming selector');
+        }
+        return ttStreamStyles = true;
+    } catch (error) {
+        for (const {rule, before} of changes) rule.selectorText = before;
+        console.warn('[NVWA] TT stream styles unavailable', error);
+        return ttStreamStyles = false;
+    }
+}
+function streamProse(text) {
+    if (!window.__TAURITAVERN_HOST__ || document.body.dataset.generating !== 'true') return false;
+    const parent = text.parentElement;
+    if (!parent || !text.isConnected || !parent.matches('.mes_block, .mes')) return false;
+    if (ttStreamParents.has(parent) && parent.classList.contains('ilg-tt-stream')) return true;
+    const row = parent.closest('.mes');
+    if (!row || row.matches('.smallSysMes, [is_system="true"]')) return false;
+    const id = SillyTavern.getContext().streamingProcessor?.messageId;
+    if (!row.matches('.last_mes, :last-child') && !(id >= 0 && row.getAttribute('mesid') === String(id))) return false;
+    if (!enableTTStreamStyles()) return false;
+    parent.classList.add('ilg-tt-stream');
+    ttStreamParents.add(parent);
+    return true;
+}
+if (window.__TAURITAVERN_HOST__) new MutationObserver(() => {
+    if (document.body.dataset.generating === 'true') return;
+    for (const parent of ttStreamParents) {
+        parent.classList.remove('ilg-tt-stream');
+        if (parent.isConnected) parent.querySelectorAll(':scope > .mes_text').forEach(text => {
+            markProse(text);
+            messageRendering.invalidate(text.closest('.mes'));
+            plainStreamCards.delete(text);
+            cardDirty.add(text);
+        });
+    }
+    if (ttStreamParents.size && cardDirty.size) queueCards(false);
+    ttStreamParents.clear();
+}).observe(document.body, {attributes:true, attributeFilter:['data-generating']});
+
 function markProse(text) {
+    if (streamProse(text)) return;
     for (const el of text.querySelectorAll(PROSE_SEL)) {
         const bare = (!el.classList.length || ownClassesOnly(el)) && !el.hasAttribute('style');
         const prose = bare && (!el.firstElementChild || !el.querySelector(RICH_PROSE));
@@ -4805,13 +5571,18 @@ function markProse(text) {
 new MutationObserver(muts => {
     const dirty = new Set(), resized = new Set();
     for (const m of muts) {
+        // Visibility, avatar and glass classes on the row cannot change
+        // paragraph membership. Resolve the text before sorting class names.
+        const el = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+        const text = el?.closest?.('.mes_text');
+        if (!text && m.type === 'attributes') continue;
         if (m.type === 'attributes' && m.attributeName === 'class') {
             if (m.oldValue === null && freshProseClasses.has(m.target.getAttribute('class'))) continue;
             const clean = value => (value || '').split(/\s+/).filter(c => c && !PROSE_MARKS.includes(c)).sort().join(' ');
-            if (clean(m.oldValue) === clean(m.target.getAttribute('class'))) continue;
+            // A stream morph can strip our entire class attribute even on a text-only update.
+            const current = m.target.getAttribute('class');
+            if (!(current === null && freshProseClasses.has(m.oldValue)) && clean(m.oldValue) === clean(current)) continue;
         }
-        const el = m.target.nodeType === 1 ? m.target : m.target.parentElement;
-        const text = el?.closest?.('.mes_text');
         if (text) {
             // Markers only depend on element structure/attributes. Text can still
             // change a culled message's height, so invalidate its measurement.
@@ -4823,7 +5594,15 @@ new MutationObserver(muts => {
         m.addedNodes.forEach(n => { if (n.nodeType === 1) (n.matches('.mes_text') ? [n] : n.querySelectorAll('.mes_text')).forEach(t => dirty.add(t)); });
     }
     dirty.forEach(text => { markProse(text); resized.add(text); });
-    resized.forEach(text => messageRendering.invalidate(text.closest('.mes')));
+    resized.forEach(text => {
+        const row = text.closest('.mes');
+        messageRendering.invalidate(row);
+        // Saving a replacement of exactly the editor's height need not fire a resize.
+        if (row?.classList.contains('ilg-bounded-editor') && !text.querySelector('#curEditTextarea.edit_textarea')) {
+            ro.unobserve(row);
+            ro.observe(row);
+        }
+    });
 }).observe(chatEl, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'role', 'id'], attributeOldValue: true });
 chatEl.querySelectorAll('.mes_text').forEach(markProse);
 const CARD_MARK_CLASSES = new Set(['ilg-lit', 'ilg-dim', 'ilg-card-surface', ...PROSE_MARKS]);
@@ -4877,9 +5656,23 @@ function flushCardWork() {
     if (!S.enabled) { cardDirty.clear(); bulkCards = false; return; }
     bulkCards = useNvwaMountExperiment() && hasBulkCardWork();
     const near = [], away = [];
+    // In TT the intersection observer also promotes each newly visible row.
+    // Pick those rows from the small visible set instead of walking the
+    // entire remaining history again on each frame.
+    if (ttMobile && bulkCards) {
+        for (const row of visibleItems) {
+            if (items.get(row)?.kind !== 'mes') continue;
+            const text = row.querySelector(':scope > .mes_block > .mes_text, :scope > .mes_text');
+            if (text && cardDirty.has(text) && chatEl.contains(text)) near.push(text);
+            if (near.length === CARD_BATCH) break;
+        }
+    }
     for (const text of cardDirty) {
+        if (ttMobile && bulkCards && near.length + away.length >= CARD_BATCH) break;
         if (!chatEl.contains(text)) { cardDirty.delete(text); continue; }
-        if (!bulkCards || items.get(text.closest('.mes'))?.visible) near.push(text);
+        if (ttMobile && bulkCards) {
+            if (!near.includes(text)) away.push(text);
+        } else if (!bulkCards || items.get(text.closest('.mes'))?.visible) near.push(text);
         else if (away.length < CARD_BATCH) away.push(text);
     }
     const batch = bulkCards ? near.slice(0, CARD_BATCH).concat(away.slice(0, Math.max(0, CARD_BATCH - near.length))) : near;
@@ -4913,6 +5706,9 @@ new MutationObserver(muts => {
     let hit = false;
     for (const m of muts) {
         const el = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+        const t = el?.closest('.mes_text');
+        const row = !t && el?.closest('.ilg-bounded-hit');
+        if (!t && !row && m.type === 'attributes') continue;
         // Scrolling only toggles our material classes. A real author or host
         // change on the row itself must retire the old geometry boundary too.
         if (m.type === 'attributes' && m.attributeName === 'class') {
@@ -4922,12 +5718,17 @@ new MutationObserver(muts => {
                 && !(rowTarget && ROW_HIT_CLASSES.has(c))).sort().join(' ');
             if (clean(m.oldValue) === clean(el.getAttribute('class'))) continue;
         }
-        const t = el?.closest('.mes_text');
         if (t) {
+            // Text-only updates do not change the set of surfaces in a plain
+            // TT stream. A final full check is already queued on stop.
+            if (ttMobile && plainStreamCards.has(t) && t.parentElement?.classList.contains('ilg-tt-stream')
+                && (m.type === 'characterData' || (m.type === 'childList'
+                    && onlyTTWords(m.addedNodes) && onlyTTWords(m.removedNodes)))
+                && !t.closest('.ilg-card-renderer, .ilg-content-overlay, .ilg-bounded-hit')) continue;
+            if (ttMobile) plainStreamCards.delete(t);
             t.closest('.ilg-bounded-hit')?.classList.remove('ilg-bounded-hit');
             cardDirty.add(t); hit = true; continue;
         }
-        const row = el?.closest('.ilg-bounded-hit');
         if (row && !el.classList.contains('ilg-message-glass')) {
             row.classList.remove('ilg-bounded-hit');
             const text = row.querySelector('.mes_text');
@@ -4963,19 +5764,25 @@ if (worldInfoEl) new MutationObserver(markEmptyWorldPickers).observe(worldInfoEl
 markEmptyWorldPickers();
 ctx.eventSource.on(ctx.eventTypes.APP_READY, markEmptyWorldPickers);
 
-buildPanel();
-refreshCompanionTheme();
+function ensurePanel() {
+    if (!studioUI) buildPanel();
+}
+if (browserST && ctx.eventTypes.APP_INITIALIZED) {
+    // Leave parsing the settings dialog out of ST's extension activation task.
+    // It must be ready before the loading screen disappears, even without idle time.
+    ctx.eventSource.on(ctx.eventTypes.APP_INITIALIZED, ensurePanel);
+    if (window.requestIdleCallback) window.requestIdleCallback(ensurePanel, {timeout: 250});
+} else ensurePanel();
 /* ---------- 角色卡上的「世界书」小标 ----------
    酒馆的角色列表不带世界书信息，但每个角色可以在 data.extensions.world 里绑一本。
    这里按头像文件名跟 ctx.characters 对上，把世界书名补在简介下面；列表重排 / 翻页时跟着重新贴。 */
-function characterOfRow(row) {
+function characterOfRow(row, list, avatars) {
     const img = row.querySelector('.avatar img');
     const src = img?.getAttribute('src') || '';
     let file = src.split('/').pop()?.split('?')[0] || '';
     try { file = decodeURIComponent(file); } catch { /* 文件名里有怪字符就按原样比 */ }
-    const list = ctx.characters || [];
     if (file) {
-        const hit = list.find(c => c.avatar === file);
+        const hit = avatars.get(file);
         if (hit) return hit;
     }
     const chid = Number(row.dataset?.chid ?? row.getAttribute('chid'));
@@ -4983,8 +5790,14 @@ function characterOfRow(row) {
 }
 function tagWorlds() {
     if (!S.enabled) return;
-    document.querySelectorAll('#rm_print_characters_block .character_select').forEach(row => {
-        const world = characterOfRow(row)?.data?.extensions?.world || '';
+    const rows = document.querySelectorAll('#rm_print_characters_block .character_select');
+    if (!rows.length) return;
+    const list = ctx.characters || [], avatars = new Map();
+    for (const character of list) {
+        if (character?.avatar && !avatars.has(character.avatar)) avatars.set(character.avatar, character);
+    }
+    rows.forEach(row => {
+        const world = characterOfRow(row, list, avatars)?.data?.extensions?.world || '';
         const cont = row.querySelector(':scope > .character_select_container');
         if (!cont) return;
         const chip = cont.querySelector(':scope > .ilg-world');
@@ -5011,16 +5824,48 @@ function watchCharList() {
     const block = document.getElementById('rm_print_characters_block');
     if (!block || block.dataset.ilgWorlds === '1') return;
     block.dataset.ilgWorlds = '1';
-    new MutationObserver(queueWorlds).observe(block, { childList: true, subtree: true });
+    new MutationObserver(records => {
+        if (worldRaf) return;
+        for (const record of records) {
+            if (record.target.closest('.ilg-world')) continue;
+            if ([...record.addedNodes, ...record.removedNodes].some(n => !n.classList?.contains('ilg-world'))) {
+                queueWorlds();
+                break;
+            }
+        }
+    }).observe(block, { childList: true, subtree: true });
     queueWorlds();
 }
 watchCharList();
 ctx.eventSource.on(ctx.eventTypes.APP_READY, watchCharList);
 
 if (takeFlickerArm(window) && S.enabled) startFlickerCapture();
-applyRoot();
-paintRanges();
-ctx.eventSource.on(ctx.eventTypes.APP_READY, applyRoot);
+if (browserST) {
+    // ST removes this splash itself after initialization. Never dismiss a busy loader.
+    if (S.enabled) document.querySelector('#loader.splash-screen')?.classList.add('ilg-startup');
+    // Let the host continue loading data before the first layout and map raster.
+    let pending = requestAnimationFrame(() => { pending = 0; applyRoot(); });
+    ctx.eventSource.on(ctx.eventTypes.APP_READY, () => {
+        ensurePanel();
+        if (pending) {
+            cancelAnimationFrame(pending);
+            pending = 0;
+            applyRoot();
+        } else if (S.enabled) {
+            applyFold();
+            applyQrFold();
+            composerTools.setEnabled(true, S.composerLayout === 'classic');
+            syncInputMaterial();
+            syncHome();
+            scan();
+            scheduleIslandLayout();
+        }
+    });
+} else {
+    applyRoot();
+    paintRanges();
+    ctx.eventSource.on(ctx.eventTypes.APP_READY, applyRoot);
+}
 ctx.eventSource.on(ctx.eventTypes.CHAT_CHANGED, () => {
     messageActions.close();
     flickerCapture?.chatChanged();
@@ -5059,7 +5904,16 @@ onViewportChange(v => { if (v.widthChanged) repaintAll(); });
 ['bg1', 'bg_custom'].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
-    new MutationObserver(() => S.enabled && applyTone()).observe(el, { attributes: true, attributeFilter: ['style'] });
+    new MutationObserver(() => {
+        if (!S.enabled) return;
+        // TT animates opacity and fitting on the same layer. Keep the glass
+        // sampling aligned without syncing typography, menus and tone again.
+        if (ttMobile && lastToneUrl === wallpaperUrl()) {
+            refreshWallSurfaces();
+            return;
+        }
+        void applyTone();
+    }).observe(el, { attributes: true, attributeFilter: ['style'] });
     if (androidHost) el.addEventListener('transitionend', event => {
         if (event.propertyName === 'opacity' || event.propertyName === 'background-image') { messageWallpaper.refresh(); lensWallpaper.refresh(); }
     });

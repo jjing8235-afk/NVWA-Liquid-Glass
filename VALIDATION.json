@@ -1,6 +1,105 @@
 {
-  "currentVersion": "2.0.11",
-  "currentDisplayVersion": "2.0.11",
+  "currentVersion": "2.1.0",
+  "currentDisplayVersion": "2.1.0",
+  "verification2_1_0": {
+    "version": "2.1.0",
+    "preparedDate": "2026-12-20",
+    "formalBase": "8399ee1bf640c00a2822ce93a480efd6a679c375",
+    "testSource": "26a930930d22ef63cd609c5205547d7dc5ef6240",
+    "rootModulesChecked": 39,
+    "passed": [
+      "PASS popup-boundary",
+      "PASS popup-material",
+      "PASS tt-performance",
+      "PASS tt-compat",
+      "PASS tt-input-cache",
+      "PASS mobile-performance",
+      "PASS first-open-material",
+      "PASS ios-wallpaper",
+      "PASS glass-performance",
+      "PASS filter-reuse",
+      "PASS webview-message-guard",
+      "PASS reading-anchor-scroll-budget",
+      "PASS settings",
+      "PASS chat-background",
+      "PASS reflection-queue",
+      "PASS composer-input",
+      "PASS reflection-raster",
+      "PASS chat-font",
+      "PASS wallpaper-sampling",
+      "PASS long-frame-diagnostics",
+      "PASS tt-tags",
+      "PASS form-resize",
+      "PASS form-scroll",
+      "PASS ball-drag",
+      "PASS card-solid",
+      "PASS keyboard-lifecycle",
+      "PASS range-value",
+      "PASS surface-policy",
+      "PASS interaction-diagnostics",
+      "PASS resize-batch",
+      "PASS ball-raster"
+    ],
+    "menuChecks": [
+      "TT native addEventListener menu opens from unified launcher",
+      "Draft and positioning changes leave existing tabs untouched",
+      "Three panes share one visible plus launcher",
+      "Inserted utilities form a three-column grid below tabs; Continue keeps a full row",
+      "Fullscreen has an outline mask rather than a solid square",
+      "Held lens follows a horizontal drag before selection changes",
+      "Drag previews the nearest tab while the active pane stays open",
+      "Release selects the nearest available pane",
+      "Release clears drag feedback",
+      "One visual lens glides between panes and retains its current position on rapid reversal",
+      "Reduced motion places the lens on the selected tab without animating",
+      "TT native panel capture keeps tab switching working",
+      "TT inline flex is adapted to the owned row grid",
+      "Plugin custom colours and border survive layout",
+      "Third-party bookmark pictogram remains native",
+      "Late text-only entry gets layout without invented icons",
+      "Long labels own a full row",
+      "Custom plugin widgets retain their container",
+      "Plugin dialog owns Escape while a menu remains open",
+      "Quick replies open through the same launcher",
+      "Tall quick pane starts at its tabs without horizontal clipping",
+      "Quick tabs stay pinned when scrolling to the last group",
+      "The scrolled tray hides its scrollbar and frosts rows under the tabs",
+      "The rail respects the host no-blur preference",
+      "Last shortcut is fully visible and keeps its keyboard action",
+      "Quick scroll stays off the chat and leaves authored shortcuts styled",
+      "Plus closes the remembered quick pane",
+      "Plus reopens the remembered quick pane",
+      "Home returns to chat pane",
+      "Original third-party action fires once",
+      "TT native launcher works without jQuery",
+      "Escape returns focus to plus",
+      "Classic trigger visible: chat",
+      "Classic opens one shared tray: chat",
+      "Classic trigger visible: tools",
+      "Classic opens one shared tray: tools",
+      "Classic trigger visible: quick",
+      "Classic opens one shared tray: quick",
+      "Classic trigger visible: chat",
+      "Classic opens one shared tray: chat",
+      "Escape focuses the classic tools button",
+      "Classic switch preserves the original handler once",
+      "Disable removes owned tabs and plugin layout classes",
+      "No browser errors"
+    ],
+    "topInfoBar": {
+      "passed": [
+        "TT Android + TopInfoBar",
+        "TT Android only",
+        "TT iOS + TopInfoBar (host marker)",
+        "ST mobile + TopInfoBar",
+        "ST desktop + TopInfoBar"
+      ],
+      "engine": "desktop Chromium",
+      "nativeTT": false,
+      "upstreamAssets": "unmodified"
+    },
+    "scope": "Local automated checks and isolated desktop Chromium. No physical-device FPS guarantee. Twin tails v5.5.24 layout checked on test build using extracted markup only."
+  },
   "verification2_0_11": {
     "version": "2.0.11",
     "preparedDate": "2026-12-12",
@@ -106,8 +205,20 @@
       "topInfoBarCommit": "8d6551b59bac7d0c301a646680b95945005e8c00",
       "host": "SillyTavern 1.19.1, isolated profile, desktop Edge",
       "suite": "dev/verify/top-info-bar-host-browser.mjs",
-      "browserCases": ["TT Android + TopInfoBar", "TT Android only", "TT iOS marker + TopInfoBar", "ST mobile + TopInfoBar", "ST desktop + TopInfoBar"],
-      "checks": ["toolbar clear of fixed navigation", "connection profiles in flow", "editor focus and viewport resize", "TT composer hidden while editing and during close", "composer restored after closing"],
+      "browserCases": [
+        "TT Android + TopInfoBar",
+        "TT Android only",
+        "TT iOS marker + TopInfoBar",
+        "ST mobile + TopInfoBar",
+        "ST desktop + TopInfoBar"
+      ],
+      "checks": [
+        "toolbar clear of fixed navigation",
+        "connection profiles in flow",
+        "editor focus and viewport resize",
+        "TT composer hidden while editing and during close",
+        "composer restored after closing"
+      ],
       "baselineFailure": "TopInfoBar starts at y=0, overlapping navigation ending at y=43 in the Android TT fixture.",
       "nativeTTAcceptance": "pending; platform markers and viewport resizing are emulated, not native keyboard or GPU rendering"
     },
@@ -118,7 +229,11 @@
     "date": "2026-11-21",
     "formalBase": "60207a41ae4461e6f32dd39880ef7da86b9bad2b",
     "manifestAndSyntax": "passed",
-    "browserSuites": ["baibai-compat-browser", "reading-anchor-browser", "message-rendering-browser"],
+    "browserSuites": [
+      "baibai-compat-browser",
+      "reading-anchor-browser",
+      "message-rendering-browser"
+    ],
     "isolatedSillyTavern": {
       "version": "1.18.0",
       "baibaiVersion": "1.2.0",
@@ -129,7 +244,13 @@
     "offlineRegressions": {
       "passed": 32,
       "total": 37,
-      "sameFailuresOn2_0_6": ["form-scroll", "keyboard-lifecycle", "popup-boundary", "resize-batch", "web-map-raster"]
+      "sameFailuresOn2_0_6": [
+        "form-scroll",
+        "keyboard-lifecycle",
+        "popup-boundary",
+        "resize-batch",
+        "web-map-raster"
+      ]
     }
   },
   "verification2_0_6": {

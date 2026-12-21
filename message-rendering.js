@@ -1,4 +1,4 @@
-import { externalMessageRendering } from './chat-compat.js';
+import { externalMessageRendering, ttBoundedChat } from './chat-compat.js';
 
 // Conservative unicode-range check; no font metric changes are skipped on unknown metadata.
 export function fontLoadMayChangeText(faces, texts) {
@@ -129,7 +129,7 @@ export function createMessageRendering(chat, { onReset = () => {}, onWidthFeedba
         if (on) {
             environment = environmentKey();
             observer.observe(root, { attributes: true, attributeFilter: ['class', 'style', 'data-ilg-reading-style', 'data-ilg-type-layout'] });
-            observer.observe(chat, { attributes: true, attributeFilter: ['class', 'style'] });
+            observer.observe(chat, { attributes: true, attributeFilter: ['class', 'style', 'data-tt-chat-surface'] });
             observer.observe(doc.body, { attributes: true, attributeFilter: ['class', 'style'] });
             doc.fonts?.addEventListener('loading', fontsLoading);
             doc.fonts?.addEventListener('loadingdone', fontsChanged);
@@ -187,7 +187,7 @@ export function createMessageRendering(chat, { onReset = () => {}, onWidthFeedba
             states.set(el, { near: null, height: null, boundHeight: null, width: null, recheckWidth: null, plain: null, culled: false });
         },
         resize(el, contentHeight, contentWidth) {
-            if (!states.has(el)) return;
+            if (!states.has(el) || ttBoundedChat(chat)) return;
             pendingResizes.set(el, { contentHeight, contentWidth });
             if (!resizeRaf) resizeRaf = win.requestAnimationFrame(flushResizes);
         },
@@ -203,6 +203,6 @@ export function createMessageRendering(chat, { onReset = () => {}, onWidthFeedba
             if (!states.size) { resumeInitialCull(); listen(false); }
         },
         invalidateAll,
-        status: () => ({ supported, owner: externalMessageRendering(chat) ? 'baibai' : 'nvwa', tracked: states.size, culled: [...states.values()].filter(s => s.culled).length }),
+        status: () => ({ supported, owner: ttBoundedChat(chat) ? 'tt' : externalMessageRendering(chat) ? 'baibai' : 'nvwa', tracked: states.size, culled: [...states.values()].filter(s => s.culled).length }),
     };
 }

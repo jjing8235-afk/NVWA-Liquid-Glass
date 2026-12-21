@@ -202,13 +202,57 @@ try {
     assert.equal(proofGutters.start,proofGutters.end,'The proof sheet uses the same symmetric mark padding');
     assert.equal(await css('[data-check="code"]','boxShadow'),'none');
     assert.equal(await css('[data-check="owned"]','boxShadow'),'none');
+    // Check the raw palette independently of the host's default wallpaper contrast mix.
+    const mixed = await page.evaluate(()=>document.documentElement.classList.contains('ilg-custom-wallpaper'));
+    await page.evaluate(()=>document.documentElement.classList.remove('ilg-custom-wallpaper'));
     assert.equal(await css(body+' q','color'),'rgb(183, 202, 239)');
     assert.equal(await css(body+' em','fontStyle'),'italic');
     assert.equal(await css(body+' em','color'),'rgb(203, 182, 175)');
+    const stream = await page.locator(body).evaluate(async plain => {
+        const {applyStreamFadeIn} = await import('/scripts/util/stream-fadein.js');
+        const box = document.createElement('div');
+        box.className = 'mes_text';
+        plain.parentElement.after(box);
+        const samples = [];
+        const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve()));
+        const content = word => '<p>'+word+'<q>对白</q><em>心声</em><strong>重点</strong><a href="#">链接</a></p>'
+            + '<blockquote>批注</blockquote><p><span class="text_segment card">卡片</span></p>'
+            + '<p><span style="color:rgb(11, 22, 33)">自定颜色</span></p><p><code>code</code></p>';
+        const sample = async () => {
+            await frame();
+            const colors = ['p','q','em','strong','a','blockquote'].map(selector => {
+                const node = box.querySelector(selector);
+                return getComputedStyle(node.querySelector('.text_segment') || node).color;
+            });
+            samples.push({colors, marks:[...box.children].map(el=>el.classList.contains('ilg-type-prose'))});
+        };
+        for (const word of ['风','雨','雨落下来']) {
+            applyStreamFadeIn(box,content(word));
+            await sample();
+        }
+        const faded = !!box.querySelector('p > span.text_segment');
+        box.innerHTML = content('雨落下来');
+        await sample();
+        // TT can reuse the same paragraph and change only its text and attributes.
+        box.firstElementChild.removeAttribute('class');
+        box.firstElementChild.firstChild.data += '了';
+        await sample();
+        box.remove();
+        return {samples,faded};
+    });
+    assert(stream.faded);
+    for (const {colors,marks} of stream.samples) {
+        assert.deepEqual(colors,stream.samples[3].colors,'Streamed words match the final typeset colors');
+        assert.deepEqual(colors.slice(0,3),['rgb(223, 234, 228)','rgb(183, 202, 239)','rgb(203, 182, 175)']);
+        assert.deepEqual(marks,[true,true,false,false,false]);
+    }
     await page.evaluate(()=>document.documentElement.classList.add('ilg-light'));
     assert.equal(await css(body,'color'),'rgb(32, 56, 65)');
     assert.equal(await css(body+' q','color'),'rgb(70, 84, 134)');
-    await page.evaluate(()=>document.documentElement.classList.remove('ilg-light'));
+    await page.evaluate(mixed=>{
+        document.documentElement.classList.remove('ilg-light');
+        document.documentElement.classList.toggle('ilg-custom-wallpaper',mixed);
+    },mixed);
     assert.deepEqual((await protectedStyles()).map((x,i)=>i===2?[x[0]]:x),protectedBefore.map((x,i)=>i===2?[x[0]]:x),'DIY changes are not inherited by code, authored UI, system text or the composer');
     assert.equal(await page.frameLocator('iframe[title="Authored frame"]').locator('p').evaluate(el=>getComputedStyle(el).color),'rgb(77, 88, 99)');
     for (const kind of ['style','weight','scale']) await quick('body',kind).click();

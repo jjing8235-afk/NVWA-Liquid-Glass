@@ -149,7 +149,26 @@ function buildTiles(r, bez, L, dpr, normals) {
 // 只有启用光照或厚度阴影时才需要法线贴图；位移贴图始终保持原精度。
 const needsNormals = o => o.specular > 0 || o.edgeShade > 0 || o.fresnel > 0 || o.caustic > 0;
 const cache = new Map();
-let cachedChars = 0;
+let maxEntries = 80, maxChars = 4194304;
+let cachedChars = 0, hits = 0, misses = 0, evictions = 0, oversized = 0;
+// Encoded URL lengths do not include decoded textures or GPU allocations.
+export function mapCacheStatus() {
+    return {entries:cache.size, encodedChars:cachedChars, maxEntries, maxChars, hits, misses, evictions, oversized};
+}
+// Maximum occupancy, never preallocated. Shrinking the budget keeps hot maps.
+export function setMapCacheBoost(enabled) {
+    maxEntries = enabled ? 256 : 80;
+    maxChars = enabled ? 16777216 : 4194304;
+    trimMaps(0, 0);
+}
+function trimMaps(entries, chars) {
+    while (cache.size && (cache.size + entries > maxEntries || cachedChars + chars > maxChars)) {
+        const first = cache.keys().next().value;
+        cachedChars -= mapChars(cache.get(first));
+        cache.delete(first);
+        evictions++;
+    }
+}
 const mapChars = m => (m.full ? [m.full] : Object.values(m.tiles)).reduce((n, p) => n + p.d.length + (p.n?.length || 0), 0);
 export function getMaps(w, h, r, o) {
     // 弧面最宽占短边的 30%（放大镜截面 40%），小玻璃中间留出平坦区；厚度同比缩小，边缘的“坡度”和大玻璃一致
@@ -161,20 +180,22 @@ export function getMaps(w, h, r, o) {
     const key = [tiled ? 'T' : `${w}x${h}`, Math.round(r), o.profile, bez, thick, o.ior, mag, dpr, normals].join('|');
     let m = cache.get(key);
     if (!m) {
+        misses++;
         const L = lut(o.profile, bez, thick, o.ior, mag);
         m = tiled ? buildTiles(Math.round(r), bez, L, dpr, normals) : buildFull(w, h, r, bez, L, dpr, normals);
         const chars = mapChars(m);
-        if (chars <= 4194304) {
-            while (cache.size && (cache.size >= 80 || cachedChars + chars > 4194304)) {
-                const first = cache.keys().next().value; cachedChars -= mapChars(cache.get(first)); cache.delete(first);
-            }
+        if (chars <= maxChars) {
+            trimMaps(1, chars);
             cache.set(key, m); cachedChars += chars;
-        }
+        } else oversized++;
     }
-    else { cache.delete(key); cache.set(key, m); }
+    else { hits++; cache.delete(key); cache.set(key, m); }
     return m;
 }
-export function clearMaps() { cache.clear(); cachedChars = 0; }
+export function clearMaps() {
+    cache.clear();
+    cachedChars = hits = misses = evictions = oversized = 0;
+}
 
 // 光源方向 → 颜色矩阵：输出白色，透明度 = 法线 · 光源方向（sign=-1 时取对面那条反光）。0=右，90=上，135=左上
 export function lightRow(deg, sign) {
@@ -185,12 +206,17 @@ const num = v => (+v).toFixed(3).replace(/\.?0+$/, '');
 const disp = (src, sc, res) => `<feDisplacementMap in="${src}" in2="dmap" scale="${num(sc)}" xChannelSelector="R" yChannelSelector="G" result="${res}"/>`;
 const ONLY = { r: '1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0', g: '0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 1 0', b: '0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 1 0' };
 // 色散：红/绿/蓝三个通道偏移量略有不同，弯折处出现细彩边
-const aberr = (src, sc, spread, res) => disp(src, sc * (1 + spread), 'ar') + disp(src, sc, 'ag') + disp(src, sc * (1 - spread), 'ab') +
+// Each matrix leaves exactly one colour channel. In an opaque backdrop
+// their per-channel maximum equals their sum. Keep the arithmetic path
+// for filters that can receive transparent source images.
+const mergeChannels = (a, b, result, opaque) => opaque
+    ? `<feBlend in="${a}" in2="${b}" mode="lighten" result="${result}"/>`
+    : `<feComposite in="${a}" in2="${b}" operator="arithmetic" k2="1" k3="1" result="${result}"/>`;
+const aberr = (src, sc, spread, res, opaque) => disp(src, sc * (1 + spread), 'ar') + disp(src, sc, 'ag') + disp(src, sc * (1 - spread), 'ab') +
     `<feColorMatrix in="ar" type="matrix" values="${ONLY.r}" result="cr"/>` +
     `<feColorMatrix in="ag" type="matrix" values="${ONLY.g}" result="cg"/>` +
     `<feColorMatrix in="ab" type="matrix" values="${ONLY.b}" result="cb"/>` +
-    '<feComposite in="cr" in2="cg" operator="arithmetic" k2="1" k3="1" result="crg"/>' +
-    `<feComposite in="crg" in2="cb" operator="arithmetic" k2="1" k3="1" result="${res}"/>`;
+    mergeChannels('cr', 'cg', 'crg', opaque) + mergeChannels('crg', 'cb', res, opaque);
 const gammaA = (res, src, amp, exp) => `<feComponentTransfer in="${src}" result="${res}"><feFuncA type="gamma" amplitude="${num(amp)}" exponent="${num(exp)}" offset="0"/></feComponentTransfer>`;
 // 内部聚光的位置曲线：横轴是表面倾斜度（最外沿≈1，往里变 0），峰值在弧边往里一点的地方
 const CAUSTIC_TABLE = '0 0.6 1 0.7 0.3 0';
@@ -258,7 +284,7 @@ export function physicalFilter(m, o, w, h, angle, crop) {
         html += `<feComponentTransfer in="${src}" result="bri"><feFuncR ${fn}/><feFuncG ${fn}/><feFuncB ${fn}/></feComponentTransfer>`;
         src = 'bri';
     }
-    html += o.aberration > 0 ? aberr(src, sc, o.aberration / 100, out) : disp(src, sc, out);
+    html += o.aberration > 0 ? aberr(src, sc, o.aberration / 100, out, o.opaqueInput) : disp(src, sc, out);
     if (o.edgeShade > 0) {
         // 厚度阴影：弧边越陡越暗，像厚玻璃边缘把四周的暗色折进来
         html += '<feComponentTransfer in="tb" result="shd"><feFuncR type="linear" slope="0"/><feFuncG type="linear" slope="0"/><feFuncB type="linear" slope="0"/>' +

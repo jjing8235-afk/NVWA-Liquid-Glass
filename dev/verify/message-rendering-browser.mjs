@@ -30,6 +30,10 @@ try{
   const release=()=>list.forEach(el=>{ro.unobserve(el);io.unobserve(el);manager.release(el)});
   const natural=async label=>{const before=chat.scrollHeight;release();const after=chat.scrollHeight;if(Math.abs(before-after)>1)throw Error(label+' height changed '+before+' '+after);start();await settle();return after};
   const initialHeight=chat.scrollHeight;start();await settle();const initial=manager.status();if(!initial.supported||initial.culled<200)throw Error('No meaningful culling');if(chat.scrollHeight!==initialHeight)throw Error('Initial scroll geometry changed');
+  chat.dataset.ttChatSurface='bounded';await settle();
+  if(manager.status().owner!=='tt'||manager.status().culled||chat.scrollHeight!==initialHeight)throw Error('TT owns placeholders');
+  delete chat.dataset.ttChatSurface;await settle();
+  if(manager.status().owner!=='nvwa'||manager.status().culled<200)throw Error('Culling did not resume after TT');
   const reused=chat.querySelector('[data-fixture="20"]');
   reused.scrollIntoView({block:'center'});await settle();chat.scrollTop=0;await settle();
   const prop='--ilg-message-height', height=reused.style.getPropertyValue(prop);

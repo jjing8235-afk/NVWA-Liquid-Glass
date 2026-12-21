@@ -43,6 +43,83 @@ try{
  check('recorded-size-uses-css-fallback',large.rect.height>=3000&&!large.style.includes('url(')&&!large.filterExists&&!(await page.locator('#large-message').evaluate(el=>el.classList.contains('ilg-reflection'))),large);
  const small=await page.evaluate(()=>__ttReadingProbe.surface('#small-message'));check('ordinary-message-retains-physical-material',small.path==='physical'&&small.hasFilter,small);
  for(const selector of ['#ilg-composer-plus-glass','#ilg-composer-input-glass']){const control=await page.evaluate(selector=>__ttReadingProbe.surface(selector),selector);check('control-material-'+selector,control.path==='physical'&&control.hasFilter,control);}
+ if(!process.env.NVWA_BASELINE_INDEX){
+  const optics = await page.evaluate(async () => {
+   const toggle = document.querySelector('#ilg-opt-ttDispersion');
+   const slider = document.querySelector('#ilg-opt-pAberration');
+   const input = document.querySelector('#send_textarea'), first = input.value;
+   const settle = async () => {for (let i=0;i<5;i++) await new Promise(requestAnimationFrame);};
+   const sample = () => ['#small-message','#ilg-composer-input-glass','#ilg-composer-plus-glass'].map(selector => {
+    const {id} = __ttReadingProbe.surface(selector);
+    return [...document.getElementById(id).querySelectorAll('feDisplacementMap')].map(node=>node.getAttribute('scale'));
+   });
+   const standard = !toggle.checked && !toggle.closest('label').hidden && slider.closest('.ilg-row').hidden
+    && !document.querySelector('#ilg-opt-ttMaxPerformance').checked;
+   const before = sample();
+   toggle.click();
+   slider.value = '4'; slider.dispatchEvent(new Event('input',{bubbles:true})); await settle();
+   const rgb = sample(), shown = !slider.closest('.ilg-row').hidden;
+   input.value = 'abc'; input.dispatchEvent(new Event('input',{bubbles:true})); await settle();
+   const draft = sample();
+   toggle.click(); await settle();
+   const reduced = sample();
+   input.value = first; input.dispatchEvent(new Event('input',{bubbles:true})); await settle();
+   const back = sample();
+   toggle.click(); await settle();
+   const restored = sample();
+   toggle.click(); await settle();
+   return {standard,before,rgb,shown,draft,reduced,back,restored,stored:slider.value};
+  });
+  check('standard-single-displacement', optics.standard && optics.shown && optics.before.every((a,i)=>a.length===1 && +a[0]>0 && optics.rgb[i].length===3 && optics.rgb[i][1]===a[0]), optics);
+  check('dispersion-preserves-bend-and-draft', optics.draft.every((a,i)=>a.length===3 && optics.reduced[i].length===1 && a[1]===optics.reduced[i][0]) && String(optics.before)===String(optics.back) && optics.stored==='4' && String(optics.rgb)===String(optics.restored), optics);
+ }
+ if(process.env.NVWA_ANDROID_HOST!=='native' && !process.env.NVWA_BASELINE_INDEX){
+  const boost = await page.evaluate(async () => {
+   const input = document.querySelector('#send_textarea'), plane = document.querySelector('#ilg-composer-input-glass');
+   const toggle = document.querySelector('#ilg-opt-ttMaxPerformance');
+   const first = input.value, light = document.querySelector('#ilg-opt-ttLightInput');
+   const initial = [light.checked,document.querySelector('#ilg-opt-ttFastScroll').checked];
+   const settle = async () => {for (let i=0;i<5;i++) await new Promise(requestAnimationFrame);};
+   toggle.click();
+   let switches = true;
+   for (const value of ['x','','y','','z']) {
+    input.value = value; input.dispatchEvent(new Event('input',{bubbles:true})); await settle();
+    switches &&= getComputedStyle(plane).backdropFilter.includes(value ? 'blur(' : 'url(');
+   }
+   input.value = 'one\ntwo'; input.dispatchEvent(new Event('input',{bubbles:true}));
+   await settle();
+   const reduced = getComputedStyle(plane).backdropFilter, enabled = toggle.checked && light.checked && light.disabled;
+   const path = __ttReadingProbe.surface('#ilg-composer-input-glass').path;
+   toggle.click(); await settle();
+   const restored = getComputedStyle(plane).backdropFilter;
+   const after = [light.checked,document.querySelector('#ilg-opt-ttFastScroll').checked];
+   const intact = input.value === 'one\ntwo';
+   input.value = first; input.dispatchEvent(new Event('input',{bubbles:true}));await settle();
+   return {initial,after,enabled,path,reduced,restored,intact,switches};
+  });
+  check('tt-boost-keeps-draft-and-restores-material', boost.enabled && boost.switches && boost.intact && boost.path==='native-input' && boost.reduced.includes('blur(') && boost.restored.includes('url(') && String(boost.initial)===String(boost.after),boost);
+  const reuse = await page.evaluate(async () => {
+   const input = document.querySelector('#send_textarea'), plane = document.querySelector('#ilg-composer-input-glass');
+   const original = input.value, seen = new Map(), heights = [];
+   let sameNodes = true, correctSize = true;
+   for (const value of ['A','A\nB','A','A\nB','','A','A\nB',original]) {
+    input.value = value;
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    for (let i=0;i<4;i++) await new Promise(requestAnimationFrame);
+    const ids = [...getComputedStyle(plane).backdropFilter.matchAll(/#(ilg-f[\w-]+)/g)].map(m=>m[1]);
+    const filters = ids.map(id=>document.getElementById(id));
+    const h = plane.offsetHeight;
+    heights.push(h);
+    correctSize &&= filters.length === (value ? 2 : 1) && filters.every(f=>Number(f?.getAttribute('height'))===h);
+    if (!value || value === original) continue;
+    const nodes = filters.map(f=>f?.firstElementChild);
+    if (seen.has(h)) sameNodes &&= nodes.every((node,i)=>node && node===seen.get(h)[i]);
+    else seen.set(h,nodes);
+   }
+   return {heights,correctSize,sameNodes,distinct:seen.size};
+  });
+  check('draft-height-reuses-lens-and-mask', reuse.correctSize && reuse.sameNodes && reuse.distinct===2, reuse);
+ }
  await page.evaluate(()=>{const chat=document.getElementById('chat');chat.scrollTop=900;});await page.waitForTimeout(100);await page.evaluate(()=>__ttReadingProbe.capture());
  const position=await page.evaluate(()=>{const chat=document.getElementById('chat');chat.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',pointerId:1,clientX:100,clientY:200,isPrimary:true}));chat.scrollTop=1200;chat.dispatchEvent(new Event('scroll'));document.getElementById('late-image').dispatchEvent(new Event('load'));return chat.scrollTop;});await page.waitForTimeout(100);const after=await page.locator('#chat').evaluate(e=>e.scrollTop);check('real-host-late-image-does-not-snap-scroll',position===1200&&after===1200,{position,after});
  const motion=await page.evaluate(async()=>{const chat=document.getElementById('chat'),image=document.getElementById('late-image'),samples=[];chat.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',pointerId:1,clientX:100,clientY:200,isPrimary:true}));for(let i=0;i<12;i++){chat.scrollTop=1200+i*18;chat.dispatchEvent(new Event('scroll'));image.dispatchEvent(new Event('load'));await new Promise(requestAnimationFrame);samples.push(chat.scrollTop);}return samples;});check('repeated-loads-yield-to-scroll',motion.every((v,i)=>Math.abs(v-(1200+i*18))<1),motion);
@@ -56,7 +133,11 @@ try{
    for(const top of [0,1200,2400]){
     await page.locator('#chat').evaluate((el,top)=>{el.scrollTop=top},top);await page.waitForTimeout(80);
     const frame=await page.evaluate(()=>__ttReadingProbe.surface('#large-message'));
-    check('foldable-'+width+'-'+top,width<600?frame.backdropRect.height===frame.rect.height:frame.backdropRect.height<=717&&frame.backdropRect.top<=Math.max(frame.rect.top,frame.chatRect.top)+2&&frame.backdropRect.bottom>=Math.min(frame.rect.bottom,frame.chatRect.bottom)-2,frame);
+    // Double bubbles use one clipped sticky viewport on both displays.
+    const { backdropRect: plane, rect: row, chatRect: chat } = frame;
+    check('foldable-'+width+'-'+top, frame.clipCount === 1 && plane.height <= 717
+        && plane.top <= Math.max(row.top, chat.top) + 2 && plane.bottom >= Math.min(row.bottom, chat.bottom) - 2
+        && plane.left <= Math.max(row.left, chat.left) + 2 && plane.right >= Math.min(row.right, chat.right) - 2, frame);
    }
   }
  }

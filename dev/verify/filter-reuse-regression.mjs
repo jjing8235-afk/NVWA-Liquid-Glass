@@ -34,6 +34,20 @@ for (const maps of [tiled, full]) {
 }
 passed.push('Full and nine-slice geometry matches fresh filters across resize and back; nodes and image sources retained');
 
+for (const spread of [0, .35, 3, 10, 40]) {
+    const opts = {...options, aberration:spread};
+    const before = api.physicalFilter(full,opts,271,54,135);
+    const after = api.physicalFilter(full,{...opts,opaqueInput:true},271,54,135);
+    const offsets = html => html.match(/<feDisplacementMap[^>]+>/g);
+    assert.deepEqual(offsets(after),offsets(before));
+    if (!spread) assert.equal(before,after);
+    else {
+        assert.equal((after.match(/mode="lighten"/g)||[]).length,2);
+        assert.equal(before.includes('mode="lighten"'),false);
+    }
+}
+passed.push('TT input keeps each colour displacement and leaves zero dispersion untouched');
+
 const cropped = filterFrom(api.physicalFilter(tiled, options, 350, 2573, 135, {left:24,top:24,height:806}));
 const rect = index => ['x','y','width','height'].map(name => Number(cropped.images[index].attrs[name]));
 const C = tiled.C;
@@ -47,6 +61,20 @@ assert.deepEqual(rect(6), [24,373-C,C,C]);
 assert.deepEqual(rect(4), [0,0,0,0]);
 passed.push('A bounded long-row filter retains actual corners and never stretches sides beyond the viewport');
 
+const spreadSource = source.match(/function physicalSpread\([^]*?\n\}/)[0];
+function spreadFor(singlePassAvailable, glassStyle, ttDispersion) {
+    return vm.runInNewContext(spreadSource + '\nphysicalSpread', {singlePassAvailable, S:{glassStyle,ttDispersion,pAberration:4}});
+}
+const single = spreadFor(true, 'original', false);
+assert.equal(single(), 0);
+assert.equal(single(.15), 0);
+for (const spread of [spreadFor(true,'original',true), spreadFor(false,'original',false), spreadFor(true,'liquid-web',false)]) {
+    assert.equal(spread(), 4);
+    assert.equal(spread(.15), .15);
+    assert.equal(spread(0), 0);
+}
+passed.push('Single displacement defaults to browser ST and Android TT original glass and leaves saved values untouched');
+
 const body = source.match(/function buildPhysical\(it, el, w, h, r, blur = surfaceBlur\(it, el\)\) \{([\s\S]*?)\n\}/)?.[1];
 assert(body);
 let builds = 0, sizes = 0, bounds = 0, currentMap = tiled, angle = 135, lastOptions;
@@ -58,11 +86,13 @@ const lights = [{ dataset: { light: '1' }, setAttribute() { lightWrites++; } }];
 const it = { kind: 'panel' }, plainElement={matches:()=>false,classList:{contains:()=>false}};
 const surfaceBlur = source.match(/function surfaceBlur\(it, el\) \{[\s\S]*?\n\}/)[0];
 const build = vm.runInNewContext(surfaceBlur + '\n(function(it,el,w,h,r,blur=surfaceBlur(it,el)){' + body + '})', {
-    HOST_MENU_SEL:'host-menu', inputGlass:()=>false, controlReadable: () => false, foldedMenuSurface: () => false, composerGlassSurface: el => el.composer === true,
+    HOST_MENU_SEL:'host-menu', inputGlass: el => !!el.input, controlReadable: el => !!el.input, foldedMenuSurface: () => false, composerGlassSurface: el => el.composer === true,
     ARC_ONLY: { specular: 0, sharp: 4, edgeShade: 0, fresnel: 0, caustic: 0 },
     S: settings, KIND: { panel: { blur: () => 8, k: 0.7, bezelK: 1.1, thickK: 1.5 } },
     getMaps: (_w,_h,_r,options) => {lastOptions=options;return currentMap;}, lightAngle: () => angle, lightRow: () => 'matrix',
-    physicalFilter() { builds++; return '<filter/>'; },
+    separateInputCore: true, physicalSpread: vm.runInNewContext(spreadSource + "\nphysicalSpread", {singlePassAvailable:false, S:settings}),
+    controlCoreFilter: (src, w, h, r, blur) => [src, w, h, r, blur].join(':'),
+    physicalFilter(_maps, o) { builds++; return o.controlCore ? 'lens+core' : 'lens'; },
     resizePhysicalFilter() { sizes++; },
     filterOf(item) { bounds++; return item.filter ||= { querySelectorAll: () => lights }; },
 });
@@ -96,7 +126,79 @@ build(composerItem,composerElement,344,478,30);
 assert.equal(builds,composerBuilds,'Composer material must reuse its stable map despite unrelated global lens values');
 passed.push('Composer sheets use the clear liquid lens and reuse the cached map');
 
+const inputElement = { ...plainElement, input: true };
+const draft = { kind: 'panel', draft: true, id: 'composer' };
+build(draft, inputElement, 340, 54, 25);
+assert.equal(draft.physical.splitCore, true);
+assert.equal(draft.filter.innerHTML, 'lens');
+assert.equal(draft.inputCore.id, 'composer-core');
+const core = draft.inputCore.filter;
+assert.equal(core.innerHTML, 'SourceGraphic:340:54:25:3');
+const draftBounds = bounds;
+build(draft, inputElement, 340, 54, 25);
+assert.equal(bounds, draftBounds, 'Same-height typing must reuse both stages');
+settings.pStrength += .1;
+build(draft, inputElement, 340, 54, 25);
+assert.equal(bounds, draftBounds + 1, 'A lens-only change must leave the mask alone');
+for (const [h, r] of [[102, 25], [102, 30], [54, 25]]) {
+    build(draft, inputElement, 340, h, r);
+    assert.equal(draft.inputCore.filter, core);
+    assert.equal(core.innerHTML, 'SourceGraphic:340:' + h + ':' + r + ':3');
+}
+const otherControl = { kind: 'panel' };
+build(otherControl, inputElement, 340, 54, 25);
+assert.equal(otherControl.filter.innerHTML, 'lens+core');
+assert.equal(otherControl.inputCore, undefined);
+passed.push('TT draft glass shares one refracted image, reuses its mask and follows height and radius changes; other controls keep one filter');
+
+currentMap=tiled;
+settings.pBezel=10;
+const tall={kind:'panel',draft:true,id:'tall'};
+build(tall,inputElement,270,174,28);
+const tallBuilds=builds, tallSizes=sizes;
+build(tall,inputElement,270,150,28);
+assert.equal(builds,tallBuilds);
+assert.equal(sizes,tallSizes+1);
+assert.equal(tall.inputCore.filter.innerHTML,'SourceGraphic:270:150:28:3');
+let selecting=false;
+const prepareBody=source.match(/function preparingSelection[\s\S]*?function prepareShorterDraft\([\s\S]*?\n\}/)[0];
+const pending=new Map(), warmed=[], masks=[], rims=[];
+let serial=0;
+const warm=vm.runInNewContext(prepareBody+';prepareShorterDraft',{
+    S:{enabled:true,pThickness:30}, KIND:{bar:{thickK:1}},
+    window:{requestIdleCallback:fn=>{pending.set(++serial,fn);return serial;},cancelIdleCallback:id=>pending.delete(id)},
+    document:{getElementById:()=>({matches:()=>false,selectionStart:0,selectionEnd:selecting?1:0})}, getComputedStyle:()=>({lineHeight:'24px'}),
+    getMaps:(w,h,r)=>warmed.push([w,h,r]),controlCoreFilter:(_,w,h)=>masks.push(h),
+    reflections:{prepare:(w,h)=>rims.push(h)},
+});
+const runIdle=ms=>{
+    const [id,fn]=pending.entries().next().value;
+    pending.delete(id);
+    fn({timeRemaining:()=>ms});
+};
+tall.renderPath='physical';
+const connected={isConnected:true};
+warm(tall,connected,270,174,28,{},40);
+runIdle(1);
+assert.equal(warmed.length,0);
+while(pending.size)runIdle(10);
+assert.deepEqual(warmed,[[270,150,28],[270,126,28],[270,102,28],[270,78,28],[270,54,27]]);
+assert.deepEqual(masks,rims);
+warm(tall,connected,270,174,28,{},40);
+tall.draft=false;
+runIdle(10);
+assert.equal(pending.size,0);
+assert.equal(warmed.length,5);
+tall.draft=true;
+selecting=true;
+warm(tall,connected,270,174,28,{},40);
+runIdle(10);
+assert.equal(warmed.length,5);
+assert.equal(pending.size,0);
+passed.push('Draft resize reuses shared tiles, refreshes the mask and stops idle work after a draft change');
+
 const paintBody = source.match(/function paint\(el, geo\) \{([\s\S]*?)\n\}/)?.[1];
+assert(paintBody);
 let painted = 0;
 const element = { isConnected: true, offsetWidth: 0, offsetHeight: 0, style: {}, classList: { toggle() {} } };
 const hiddenItem = { kind: 'bar' };

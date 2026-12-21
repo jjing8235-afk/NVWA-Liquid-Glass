@@ -35,7 +35,18 @@ let disconnected=0;const pending=[];win.PerformanceObserver=class{static support
 const observers=createInteractionDiagnostics({win,doc});observers.start();
 pending.find(x=>x.options.type==='longtask').rows.push({startTime:now+1,duration:99,attribution:'PRIVATE_ATTRIBUTION'});
 pending.find(x=>x.options.type==='event').rows.push({startTime:now+1,duration:80,processingStart:now+25,processingEnd:now+40,name:'PRIVATE_EVENT_NAME',target:{closest:()=>false},key:'PRIVATE_KEY'});
-advance(120);const observed=observers.stop();assert.equal(observed.longTasks.count,1);assert.equal(observed.longTasks.maxMs,99);assert.equal(observed.inputTiming.count,1);assert.equal(observed.inputTiming.maxDelayMs,24);assert.equal(disconnected,2);assert(!/PRIVATE/.test(JSON.stringify(observed)));delete win.PerformanceObserver;
+const composerEvent={target:{closest:s=>s==='#send_textarea'},key:'PRIVATE_KEY',data:'PRIVATE_INPUT'};
+const eventRows=pending.find(x=>x.options.type==='event').rows;
+for(let i=0;i<12;i++) {
+    eventRows.push({...composerEvent,name:'contextmenu',startTime:now+1,duration:520,processingStart:now+517,processingEnd:now+518});
+    eventRows.push({...composerEvent,name:'keydown',startTime:now+5,duration:48+i,processingStart:now+12,processingEnd:now+16});
+}
+advance(600);const observed=observers.stop();
+assert.equal(observed.inputTiming.composerMenus.length,8);
+assert.equal(observed.inputTiming.composerMenus[0].handlerMs,1);
+assert.equal(observed.inputTiming.composerEdits.length,8);
+assert.equal(observed.inputTiming.composerEdits[0].durationMs,59);
+assert.equal(observed.longTasks.count,1);assert.equal(observed.longTasks.maxMs,99);assert.equal(observed.inputTiming.count,25);assert.equal(observed.inputTiming.maxDelayMs,516);assert.equal(disconnected,2);assert(!/PRIVATE/.test(JSON.stringify(observed)));delete win.PerformanceObserver;
 assert.equal(doc.count()+win.count()+vv.count()+frames.size+timers.size,0);
 console.log('PASS capped records, error privacy, composition, cancellation, pagehide and observer draining');
 
@@ -53,3 +64,63 @@ assert.deepEqual(errorReport.timeline.filter(e=>e.type==='page-error').map(e=>e.
 assert(!/PRIVATE|undelivered|src|stack/.test(JSON.stringify(errorReport)));
 assert.equal(doc.count()+win.count()+vv.count()+frames.size+timers.size,0);
 console.log('PASS classified browser errors without exception text or resource URLs');
+
+assert(capture.start({scenario:'typing'}));
+advance(16);advance(1050);advance(1050);
+const composer = {id:'send_textarea',value:'PRIVATE_DRAFT'};
+doc.emit('input',{target:composer,inputType:'insertCompositionText',data:'PRIVATE_INPUT'});
+doc.emit('input',{target:composer,inputType:'deleteContentBackward'});
+doc.emit('input',{target:{id:'other'},inputType:'deleteContentBackward'});
+doc.emit('scroll',{target:{id:'chat'}});
+for(const type of ['select','copy','contextmenu']){
+    doc.emit(type,{type,target:composer,clipboardData:{text:'PRIVATE_COPY'}});
+    doc.emit(type,{type,target:{id:'other'}});
+}
+const typing = capture.stop();
+assert.equal(typing.events.composerSelections,1);
+assert.equal(typing.events.composerMenus,1);
+assert.equal(typing.events.composerCopies,1);
+assert.equal(typing.scenario,'typing');
+assert.equal(typing.checkpoints.length,2,'Do not sample full page layout while typing');
+assert.equal(typing.frameIntervals.samples,2);
+assert.equal(typing.events.composerDeletes,1);
+assert.deepEqual(typing.coverage.missing,[]);
+assert(!JSON.stringify(typing).includes('PRIVATE'));
+assert.equal(doc.count()+win.count()+vv.count()+frames.size+timers.size,0);
+
+const phases=[];
+let hasDraft=true;
+const comparison=createInteractionDiagnostics({win,doc,hasFocusedDraft:()=>hasDraft,onInputPhase:p=>phases.push(p)});
+comparison.start({scenario:'inputGlass'});
+for(let i=0;i<750;i++)advance(20);
+const report=comparison.stop('timeout');
+assert.deepEqual(phases,['original','light','original',null]);
+assert.deepEqual(report.coverage.missing,[]);
+assert.deepEqual(report.comparison.map(p=>p.meanMs),[20,20,20]);
+assert.equal(report.checkpoints.length,2);
+hasDraft=false;
+comparison.start({scenario:'inputGlass'});
+advance(5600);
+assert.equal(phases.at(-1),'original');
+hasDraft=true;
+for(let i=0;i<175;i++)advance(20);
+assert.equal(phases.at(-1),'light');
+doc.hidden=true;doc.emit('visibilitychange');doc.hidden=false;
+assert.equal(phases.at(-1),null);
+assert.deepEqual(comparison.report().coverage.missing,['focusedDraft']);
+comparison.start({scenario:'inputGlass'});
+comparison.destroy();
+assert.equal(phases.at(-1),null);
+assert.equal(doc.count()+win.count()+vv.count()+frames.size+timers.size,0);
+console.log('PASS TT composer comparison timing and interrupted capture cleanup');
+
+hasDraft=false;
+comparison.start({scenario:'inputGlass'});
+advance(4000);
+hasDraft=true;
+for(let i=0;i<550;i++)advance(20);
+const delayed=comparison.stop('timeout');
+assert.deepEqual(delayed.coverage.missing,[]);
+assert(delayed.comparison.every(p=>p.totalMs>3000 && p.totalMs<3300));
+assert.equal(delayed.timeline.find(p=>p.type==='comparison-start').atMs,4020);
+assert.equal(phases.at(-1),null);

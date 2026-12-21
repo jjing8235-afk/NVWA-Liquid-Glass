@@ -2,7 +2,7 @@
 // credentials, host wallpaper, backups, master power and migration state stay outside it.
 import { migrateProseSpacing, normalizeTypography } from './typography.js';
 
-const OMIT = new Set(['enabled','customWallpaper','cssCleaned','cssBackup','cssBackupAt','lookBackup','themeBackup']);
+const OMIT = new Set(['enabled','customWallpaper','dayWallpaper','nightWallpaper','previousToneWall','cssCleaned','cssBackup','cssBackupAt','lookBackup','themeBackup']);
 const ENUMS = {
     bubbleStyle:['classic','double'], chatBackground:['glass','transparent'], compatibilityMode:['auto','blur'],
     tone:['time','system','auto','light','dark'], avatar:['line','side'],

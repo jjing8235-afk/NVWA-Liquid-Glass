@@ -14,6 +14,10 @@ try{browser=await tools[engine].launch({headless:true,...(engine==='chromium'&&p
   chat.dispatchEvent(new WheelEvent('wheel',{deltaY:260,bubbles:true}));chat.scrollTop=1160;chat.dispatchEvent(new Event('scroll'));await frames(4);const afterViewport=chat.scrollTop;
   await new Promise(r=>setTimeout(r,350));chat.scrollTop=1500;await frames();controller.capture();const anchor=controller.anchor,offset=anchor.el.getBoundingClientRect().top-chat.getBoundingClientRect().top;
   chat.firstElementChild.style.height='380px';chat.querySelector('img').dispatchEvent(new Event('load',{bubbles:false}));await frames();const restoredOffset=anchor.el.getBoundingClientRect().top-chat.getBoundingClientRect().top;
+  chat.dataset.ttChatSurface='bounded';await frames();controller.capture();
+  if(controller.anchor||controller.status().owner!=='tt')throw Error('TT anchor conflict');
+  delete chat.dataset.ttChatSurface;await frames();
+  if(!controller.anchor||controller.status().owner!=='nvwa')throw Error('Missing restored anchor');
   controller.destroy?.();return{afterImage,afterViewport,stationaryDrift:restoredOffset-offset};
  });
  console.log(JSON.stringify({engine,...result}));assert.equal(result.afterImage,1200,'An image load pulled the user back to a stale reading point');assert.equal(result.afterViewport,1160,'Queued viewport restore fought a new scroll gesture');assert(Math.abs(result.stationaryDrift)<1,'Stationary reading no longer preserves its position');checks.push('image-load gesture race','queued viewport gesture race','stationary image growth');console.log(JSON.stringify({passed:true,engine,checks}));

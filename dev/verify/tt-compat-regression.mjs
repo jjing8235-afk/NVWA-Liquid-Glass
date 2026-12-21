@@ -1,6 +1,15 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
+import {ttChatSurfaceStatus} from '../../chat-compat.js';
+const chat = {dataset:{}};
+const surface = {protocolVersion:1, isManagedOwnershipRequired:()=>true};
+assert.deepEqual(ttChatSurfaceStatus(chat,null),{configured:null,active:false});
+assert.deepEqual(ttChatSurfaceStatus(chat,surface),{configured:true,active:false});
+chat.dataset.ttChatSurface = 'bounded';
+assert.deepEqual(ttChatSurfaceStatus(chat,surface),{configured:true,active:true});
+assert.equal(ttChatSurfaceStatus(chat,{...surface,isManagedOwnershipRequired(){throw Error('not ready');}}).configured,null);
+assert.equal(ttChatSurfaceStatus(chat,{...surface,isManagedOwnershipRequired:()=>false}).configured,false);
 const root = new URL('../../', import.meta.url);
 const source = fs.readFileSync(new URL('index.js', root),'utf8').replace(/\r\n/g,'\n');
 const cap = source.slice(source.indexOf('const ua = navigator.userAgent;'),source.indexOf('// 每类表面的模糊来源'));

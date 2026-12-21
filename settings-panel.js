@@ -13,8 +13,8 @@ export function downloadDiagnostic(text, kind = '兼容诊断') {
  const blob = new Blob([String.fromCharCode(0xfeff)+text], {type:'text/plain;charset=utf-8'}), url = URL.createObjectURL(blob);
  const link = document.createElement('a');link.href=url;link.download='NVWA-'+kind+'-'+new Date().toISOString().slice(0,19).replaceAll(':','-')+'.txt';link.hidden=true;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-const copy={labDepthScan:['减少楼层与标签扫描','接入对应能力后合并楼层深度或角色标签查询，选项可提前保存'],labPostMount:['分批处理玻璃卡片','长聊天优先处理眼前的卡片，手机会把后续检查分散到多帧'],labCardLayout:['减少聊天卡片布局','跳过普通正文的多余尺寸读取，接入宿主后也会合并键盘控件查询'],mobileTilt:['手机姿态高光','开启后自动申请并恢复；倾斜手机时边缘反光随之变化'],enabled:['启用',''],float:['悬浮输入区','顶栏与输入框浮在聊天内容上方'],icons:['简洁图标','使用统一风格的线性图标'],refract:['边缘折射','按当前环境能力启用折射；iOS 漾卿直接启用壁纸折射'],refractMes:['消息折射','长聊天性能不足时可关闭'],font:['统一字体','安卓使用系统字体，避免加载后换字；其他设备使用思源黑体或苹方'],firstLineIndent:['首行缩进','普通段落缩进两个汉字'],justifyText:['两端对齐','只调整普通正文的左右边缘'],islands:['分组悬浮岛','把顶栏按功能分组'],fold:['收起顶栏设置','设置图标归入左上角菜单'],qrFold:['折叠快捷回复','收进输入框左侧按钮'],toneBtn:['显示外观切换','顶栏单击循环白天、黑夜、自定义'],home:['简洁首页','保留问候语与最近聊天入口'],orb:['思考提示','生成时显示点阵小球'],panelRead:['面板加厚','抽屉和弹窗底色更实、模糊更重，花壁纸上也看得清字'],floatBall:['显示悬浮小球','液态玻璃小球，点一下打开本面板；不喜欢就关掉'],ballSnap:['松手吸边','拖到中间松开会回到最近的左 / 右边；关掉就停在原地'],ballFuse:['边缘融合','拖到顶栏或输入框旁边，两块玻璃之间长出液体颈部并贴住'],iosMaterial:['iOS 兼容材质','使用系统模糊，不依赖 SVG 折射'],iosSvgTrial:['iOS 折射实验','仅用于映卿的 SVG 背景实验，可能无效；漾卿壁纸折射无需开启此项']};
-export function createSettingsPanel({host, content, appearance, typography, version, settings, engines = {}}) {
+const copy={ttDispersion:['三色折射','默认单次折射，保留弧度。开启彩边会增加绘制开销。'],ttMaxPerformance:['安卓 TT · 性能拉满','扩大按需贴图缓存，启用分批处理、快速滚动和宿主支持的优化。有字时输入框改用系统模糊，关闭后恢复原设置。'],ttLightInput:['输入框轻量玻璃','仅安卓 TT。输入框有字时使用系统模糊，保留亮边和字体，其他区域继续使用原材质。'],unifyToasts:['统一通知样式','预设或插件让通知难以辨认时开启。统一酒馆通知的底色、文字和图标，保留点击操作和显示时长。'],labDepthScan:['减少楼层与标签扫描','仅优化下方已接入的项目。未接入的项目沿用宿主处理方式'],labPostMount:['分批处理玻璃卡片','长聊天优先处理眼前的卡片，手机会把后续检查分散到多帧'],labCardLayout:['合并键盘控件查询','需要宿主支持。普通正文默认跳过多余尺寸读取'],mobileTilt:['手机姿态高光','开启后自动申请并恢复；倾斜手机时边缘反光随之变化'],enabled:['启用',''],float:['悬浮输入区','顶栏与输入框浮在聊天内容上方'],icons:['简洁图标','使用统一风格的线性图标'],refract:['边缘折射','按当前环境能力启用折射；iOS 漾卿直接启用壁纸折射'],refractMes:['消息折射','长聊天性能不足时可关闭'],font:['统一字体','安卓使用系统字体，避免加载后换字；其他设备使用思源黑体或苹方'],firstLineIndent:['首行缩进','普通段落缩进两个汉字'],justifyText:['两端对齐','只调整普通正文的左右边缘'],islands:['分组悬浮岛','把顶栏按功能分组'],fold:['收起顶栏设置','设置图标归入左上角菜单'],qrFold:['折叠快捷回复','收进输入框左侧按钮'],toneBtn:['显示外观切换','顶栏单击循环白天、黑夜、自定义'],home:['简洁首页','保留问候语与最近聊天入口'],orb:['思考提示','生成时显示点阵小球'],panelRead:['面板加厚','抽屉和弹窗底色更实、模糊更重，花壁纸上也看得清字'],floatBall:['显示悬浮小球','液态玻璃小球，点一下打开本面板；不喜欢就关掉'],ballSnap:['松手吸边','拖到中间松开会回到最近的左 / 右边；关掉就停在原地'],ballFuse:['边缘融合','拖到顶栏或输入框旁边，两块玻璃之间长出液体颈部并贴住'],iosMaterial:['iOS 兼容材质','使用系统模糊，不依赖 SVG 折射'],iosSvgTrial:['iOS 折射实验','仅用于映卿的 SVG 背景实验，可能无效；漾卿壁纸折射无需开启此项']};
+export function createSettingsPanel({host, content, appearance, typography, version, settings, wallPicker, wallStatus, refreshWallPicker, beforeOpen, engines = {}}) {
  const dialog=document.createElement('dialog');dialog.id='ilg-studio';dialog.className='ilg-studio';dialog.setAttribute('aria-labelledby','ilg-studio-title');
  dialog.innerHTML='<div class="ilg-studio-layout"><aside class="ilg-studio-rail"><div class="ilg-studio-brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 14Q16 1 28 14Q16 27 4 14Zm0 5Q16 6 28 19Q16 32 4 19Z"/></svg><div><h1 id="ilg-studio-title">液态玻璃</h1><p>NVWA 外观工作台</p></div></div><nav class="ilg-studio-nav" role="tablist" aria-label="设置分类"></nav><div class="ilg-studio-power"><span class="ilg-studio-state" role="status"></span><div class="ilg-studio-master"></div></div></aside><main class="ilg-studio-body"></main></div><button type="button" class="ilg-appearance-close ilg-studio-close" aria-label="关闭玻璃设置"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>';
  dialog.querySelector('.ilg-studio-brand p').textContent='NVWA · '+(engines.performance||'外观工作台');
@@ -62,6 +62,10 @@ export function createSettingsPanel({host, content, appearance, typography, vers
  const toneGroup=card('glass','外观切换',[policyRow,hoursRow,modes,legacyTone]);toneGroup.classList.add('ilg-tone-group');
  const policyNote=document.createElement('p');policyNote.className='ilg-group-note';toneGroup.append(policyNote);
  material.after(toneGroup);
+ if(wallPicker){
+  const walls=card('glass','日夜壁纸',[wallPicker],wallStatus);
+  toneGroup.after(walls);
+ }
  policy.addEventListener('change',()=>{const value=policy.value==='manual'?(modes.querySelector('input:checked')?.value||'custom'):policy.value;const legacy=document.getElementById('ilg-opt-tone');legacy.value=value==='custom'?'auto':value;legacy.dispatchEvent(new Event('change',{bubbles:true}));sync();});
  const bgRow=opt('chatBackground');
  card('text','背景与可读性',[bgRow,opt('chatVeil'),opt('bubbleBlur'),opt('panelRead')],pickHint(bgRow,'ilg-chat-background-hint'));
@@ -86,7 +90,8 @@ export function createSettingsPanel({host, content, appearance, typography, vers
  disclosure('text','酒馆原有排版',nativeText,nativeHint);
  const status=['ilg-status','ilg-opt-themeStatus'].map(id=>staging.querySelector('#'+id));
  disclosure('diagnostics',engines.performance||'基础效果与性能',[opt('refract'),opt('refractMes'),opt('engine'),opt('icons'),opt('float'),opt('font')],'优先响应交互，复用玻璃资源；基础效果和回退选项也可在这里调整。');
- card('diagnostics','聊天性能实验',[opt('labDepthScan'),opt('labPostMount'),opt('labCardLayout')],staging.querySelector('#ilg-performance-status'));
+ card('diagnostics','通知兼容',[opt('unifyToasts')]);
+ card('diagnostics','聊天性能实验',[opt('ttMaxPerformance'),opt('ttFastScroll'),opt('ttLightInput'),opt('labDepthScan'),opt('labPostMount'),opt('labCardLayout')],staging.querySelector('#ilg-performance-status'));
  card('diagnostics','当前状态',status);
  card('diagnostics','环境适配',[staging.querySelector('#ilg-ios-material-setting'),opt('iosSvgTrial')]);
  const reportWrap=staging.querySelector('#ilg-opt-iosReportWrap'),cardReport=block('ilg-card-report-copy');
@@ -109,10 +114,10 @@ const saveMemo=()=>{try{sessionStorage.setItem(MEMO,JSON.stringify({tab:active,s
  function sync(){
   dialog.querySelectorAll('[name="ilg-composer-layout"]').forEach(input=>{input.checked=input.value===(settings.composerLayout||'split');});
   const automatic=settings.tone==='time'||settings.tone==='system';policy.value=automatic?settings.tone:'manual';modes.hidden=automatic;hoursRow.hidden=settings.tone!=='time';
-  policyNote.textContent=automatic?'在配套壁纸间自动切换；自定义壁纸会保留。':'点选即切换；自定义壁纸会自动匹配字色。';
+  policyNote.textContent=automatic?'按所选方式切换日夜壁纸，聊天锁定背景优先。':'点选即切换；自定义壁纸会自动匹配字色。';
   if(ballDetails)ballDetails.hidden=!settings.floatBall;
   wallThumb();const enabled=settings.enabled!==false;dialog.querySelector('.ilg-studio-state').textContent=enabled?'已开启':'已暂停';dialog.querySelector('.ilg-studio-state').dataset.on=String(enabled);if(document.documentElement.classList.contains('ilg')||!dialog.dataset.tone)dialog.dataset.tone=document.documentElement.classList.contains('ilg-light')?'light':'dark';const original=settings.glassStyle!=='liquid-web',cssMode=settings.compatibilityMode==='blur';material.hidden=cssMode;originalOnly.forEach(n=>{n.hidden=cssMode||!original;});if(webGroup)webGroup.hidden=cssMode||original;}
- function open(key=active){if(key==='glass'&&!dialog.open)key=active;opener=document.activeElement;sync();select(key);if(!dialog.open)dialog.showModal();nav.querySelector('[aria-selected=true]')?.focus();}
+ function open(key=active){if(key==='glass'&&!dialog.open)key=active;opener=document.activeElement;beforeOpen?.();sync();select(key);if(!dialog.open){dialog.showModal();refreshWallPicker?.();}nav.querySelector('[aria-selected=true]')?.focus();}
  function close(focus=true){if(!dialog.open)return;scrolls[active]=main.scrollTop;saveMemo();dialog.close();if(focus&&opener?.isConnected)opener.focus();}
  dialog.addEventListener('change',()=>queueMicrotask(sync));launch.querySelector('button').addEventListener('click',()=>open('glass'));dialog.querySelector('.ilg-studio-close').addEventListener('click',()=>close());dialog.addEventListener('cancel',e=>{e.preventDefault();close();});nav.addEventListener('click',e=>{const tab=e.target.closest('[data-studio-tab]');if(tab)select(tab.dataset.studioTab);});nav.addEventListener('keydown',e=>{const keys=groups.map(g=>g[0]);let index=keys.indexOf(active);if(e.key==='ArrowRight'||e.key==='ArrowDown')index=(index+1)%keys.length;else if(e.key==='ArrowLeft'||e.key==='ArrowUp')index=(index+keys.length-1)%keys.length;else if(e.key==='Home')index=0;else if(e.key==='End')index=keys.length-1;else return;e.preventDefault();select(keys[index]);nav.querySelector('[aria-selected=true]').focus();});select(active);sync();return{open,close,sync,dialog};
 }

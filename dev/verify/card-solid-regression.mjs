@@ -40,7 +40,7 @@ const layout = source.match(/^function useChatLayoutOptimization\(\).*$/m)[0];
 const S = { enabled: true, labCardLayout: true, cardSolid: true };
 const message = node('div');
 const api = vm.runInNewContext([parse, block, layout, card, '({applyCardMarkers})'].join('\n'), {
-    S, root: { classList: { contains: () => false } }, getComputedStyle: computed,
+    S, plainStreamCards:new WeakSet(), root: { classList: { contains: () => false } }, getComputedStyle: computed,
 });
 function test(children, text = '') {
     const content = node('div', { text });
@@ -63,6 +63,17 @@ book.children.push(fixed);
 api.applyCardMarkers([book]);
 assert(measuredFixed, 'Fixed elements are not skipped just because the row lacks a panel');
 S.labCardLayout = true;
+const preview = node('div');
+preview.parentElement = {classList:{contains:key=>key==='ilg-tt-stream'}};
+const previewButton = node('button');
+preview.children.push(previewButton);
+preview.closest = selector => selector === '.mes' ? message : null;
+api.applyCardMarkers([preview]);
+assert(!previewButton.classList.contains('ilg-card-surface'));
+assert(message.classList.contains('ilg-card-renderer'));
+preview.parentElement = null;
+api.applyCardMarkers([preview]);
+assert(previewButton.classList.contains('ilg-card-surface'));
 const frame = node('iframe');
 const oldFrame = node('iframe', { previous: 'var(--ilg-card-fallback)' });
 const image = node('div', { image: 'url("opaque-resource")' });

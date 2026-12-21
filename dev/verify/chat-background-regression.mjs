@@ -116,6 +116,55 @@ function element(classes = []) {
     assert.equal(it.backdropClip,null);assert.equal(it.backdrop.parentElement,el);
 }
 
+// A long double bubble becomes a compact editor before the keyboard resizes.
+// The old row classes describe the previous paint, never the new geometry.
+{
+    const el = element(), it = {kind:'mes'}, S = {bubbleStyle:'double'};
+    const root = element(['ilg-tt-android']);
+    let editing = false;
+    el.matches = selector => selector.includes('#curEditTextarea') ? editing : selector.includes('.ilg-message-viewport') && el.classList.contains('ilg-message-viewport');
+    const api = vm.runInNewContext([bodyOf('messageGeometry'), bodyOf('messageSurface'),
+        '({messageGeometry, messageSurface})'].join('\n'), {
+        S, root, isIOS:false, androidHost:true, innerWidth:360, items:new Map([[el,it]]),
+        radiusOf:()=>36, CSS:{supports:()=>true}, matchMedia:()=>({matches:false}),
+        document:{body:{matches:()=>true},createElement:()=>element()},
+        webGlass:{release(){}}, messageWallpaper:{release(){}},
+    });
+    const resize = h => {
+        const geo = api.messageGeometry(el,358,h);
+        it.largeWebView = largeWebViewMessage({webView:true,kind:'mes',width:358,height:h,dpr:3,previous:it.largeWebView});
+        return api.messageSurface(el,it,geo);
+    };
+    const glass = resize(5579);
+    assert.equal(glass.parentElement,it.backdropClip);
+    const clip = it.backdropClip;
+    S.engine = 'physical';
+    glass.classList.add('ilg-message-wallpaper-host');
+    editing = true;
+    for (const height of [492, 491, 492, 644]) {
+        assert.equal(resize(height),glass);
+        assert.equal(glass.parentElement,clip,'Keep the reading background when the keyboard resizes');
+        assert(el.classList.contains('ilg-bounded-editor'));
+    }
+    editing = false;
+    resize(644);
+    assert.equal(glass.parentElement,el,'Same-height short save must release the clip');
+    assert(!el.classList.contains('ilg-bounded-editor'));
+    editing = true;
+    resize(492);
+    assert.equal(it.backdropClip,null,'A normal short message keeps its own material');
+    resize(5579);
+    root.classList.remove('ilg-tt-android');
+    resize(492);
+    assert.equal(it.backdropClip,null,'Other Android hosts keep their normal editor');
+    editing = false;
+    for (const height of [686,523,5579,686,5579]) {
+        assert.equal(resize(height) === glass, true, 'edit must retain the same background at height ' + height);
+        assert.equal(glass.parentElement === (height > 1000 ? it.backdropClip : el), true);
+        assert.equal(el.style.backdropFilter,'none');
+    }
+}
+
 let cases = 0;
 for (const mode of ['glass', 'transparent']) {
     for (const kind of ['plain', 'card', 'overlay']) {
@@ -131,7 +180,7 @@ for (const mode of ['glass', 'transparent']) {
                         document: { createElement: () => element(), body: { classList: { contains: () => noBlur } } },
                         items: new Map([[el, it]]), trackable: () => true,
                         KIND: { mes: { blur: () => 3 } }, refractAllowed: () => allowed,
-                        canRefract: () => allowed, isIOS: false, androidHost:false, androidWebView:false, devicePixelRatio:1,largeWebViewMessage:()=>false,iosMaterialActive:()=>false, radiusOf: () => 22,
+                        canRefract: () => allowed, isIOS: false, ttMobile:false,androidHost:false, androidWebView:false, devicePixelRatio:1,largeWebViewMessage:()=>false,iosMaterialActive:()=>false, radiusOf: () => 22,
                         setPhys(node, _item, on) { node.classList.toggle('ilg-phys', on); },
                         measure: () => ({ w: 300, h: 120, r: 22 }),
                         cssGlassActive: () => engine === 'css', webStyleEnabled: () => false, controlSurface: () => false, controlReadable: () => false, composerGlassSurface: () => false,
@@ -180,8 +229,8 @@ for (const mode of ['glass', 'transparent']) {
 const physical = bodyOf('buildPhysical');
 const settings = { chatBackground: 'glass', mesBlur: 3, profile: 'lens' };
 const builds = [];
-const build = vm.runInNewContext(bodyOf('surfaceBlur') + '\n' + physical + '\n buildPhysical', {
-    S: settings,
+const build = vm.runInNewContext(bodyOf('physicalSpread') + '\n' + bodyOf('surfaceBlur') + '\n' + physical + '\n buildPhysical', {
+    S: settings, singlePassAvailable:true,
     KIND: { mes: { blur: () => settings.mesBlur, bezelK: 1, thickK: 1, k: 1 }, bar: { blur: () => 1, bezelK: 1, thickK: 1, k: 1 } },
     ARC_ONLY: {}, HOST_MENU_SEL: '#options', inputGlass: () => false, composerGlassSurface: () => false,
     getMaps: () => ({}), lightAngle: () => 135, controlReadable: () => false, foldedMenuSurface: () => false,
