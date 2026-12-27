@@ -17,6 +17,7 @@ export function createAppearanceBookmark(defaults, sliders = []) {
     const keys = Object.keys(defaults).filter(key => !OMIT.has(key));
     const bounds = new Map(sliders.map(([key,,min,max]) => [key,[min,max]]));
     function valueOf(key, value) {
+        if (key === 'panelOpacity') return value === null || (Number.isInteger(value) && value >= 0 && value <= 100) ? value : undefined;
         if (key === 'typography') return value === null ? null : normalizeTypography(value) ?? undefined;
         if (typeof value !== typeof defaults[key]) return undefined;
         if (typeof value === 'boolean') return value;

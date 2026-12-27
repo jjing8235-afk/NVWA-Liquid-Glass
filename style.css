@@ -4819,11 +4819,16 @@ html.ilg body.noShadows > #ilg-ball-glass-shade { display: none !important; }
 /* ---------- 面板加厚（panelRead）：抽屉、弹窗、提示词编辑窗的可读性 ----------
    清透那套（上面 clear-optics）是给顶栏和输入框调的：底色 13%~16%。面板里是大段文字和表单，
    在花壁纸上会和背景搅在一起，所以面板单独用更实的底；模糊在 index.js 的 KIND.panel 里抬到至少 10px。顶栏和输入框不变。 */
-html.ilg.ilg-panel-read body :is(#top-settings-holder > .drawer > .drawer-content, #character_popup, #world_popup, #options .options-content, #extensionsMenu, dialog.popup.ilg-glass:not(.ilg-adapted)) {
-    --SmartThemeBlurTintColor: rgba(24, 25, 32, .74);
-}
-html.ilg.ilg-panel-read.ilg-light body :is(#top-settings-holder > .drawer > .drawer-content, #character_popup, #world_popup, #options .options-content, #extensionsMenu, dialog.popup.ilg-glass:not(.ilg-adapted)) {
-    --SmartThemeBlurTintColor: rgba(248, 247, 244, .76);
+html.ilg.ilg-panel-read { --ilg-panel-rgb: 24, 25, 32; }
+html.ilg.ilg-panel-read.ilg-light { --ilg-panel-rgb: 248, 247, 244; }
+/* 部分 WebView 能识别模糊属性却看不到模糊效果。直接给面板底色，保留控件和文字的原始透明度。 */
+html.ilg.ilg-panel-read body :is(
+    #top-settings-holder > .drawer > .drawer-content,
+    #character_popup, #world_popup, #options .options-content, #extensionsMenu,
+    dialog.popup.ilg-glass:not(.ilg-adapted, .ilg-message-delete-popup)
+):not([data-nvwa-style="author"]) {
+    --SmartThemeBlurTintColor: rgba(var(--ilg-panel-rgb), var(--ilg-panel-alpha));
+    background-color: var(--SmartThemeBlurTintColor) !important;
 }
 /* 面板里的说明小字：原来是 0.5 左右的灰，加厚后底色变实，再提一点对比 */
 html.ilg.ilg-panel-read body #top-settings-holder > .drawer > .drawer-content :is(small, .notes-link, .toggle-description, .range-block-counter) { opacity: .82; }

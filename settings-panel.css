@@ -87,6 +87,8 @@ body.no-blur #ilg-studio[data-tone=light] {--s-sheet:#f7f5f0;}
 #ilg-studio .menu_button,#ilg-studio #ilg-tilt-calibrate {display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;margin:0;padding:9px 14px;border:0;border-radius:12px;background:var(--s-fill);box-shadow:none;color:var(--s-fg);font-size:13px;font-weight:550;filter:none;opacity:1;transition:background .15s;}
 #ilg-studio .menu_button:hover {background:var(--s-fill-hi);}
 #ilg-studio .ilg-group-card :is(#ilg-opt-iosReportCopy,#ilg-card-report-copy) {display:flex;width:100%;}
+#ilg-studio #ilg-panel-opacity-reset {width:auto;min-width:58px;white-space:nowrap;}
+#ilg-studio .ilg-panel-opacity-controls {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px;}
 #ilg-studio .ilg-chat-font-controls {display:grid;grid-template-columns:1fr 70px auto;align-items:center;gap:10px;}
 #ilg-studio .ilg-chat-font-controls input[type=number] {text-align:center;padding:8px 6px;}
 /* Switch rows: title + detail on the left, a calm switch on the right */

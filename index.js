@@ -41,7 +41,7 @@ window.__ilgLoaded = new URL('.', import.meta.url).pathname;
 let studioUI = null;
 let flickerCapture = null, flickerReport = null;
 const MODULE = 'iosLiquidGlass';
-const BUILD_VERSION = '2.1.0';
+const BUILD_VERSION = '2.1.1';
 const MAX_INNER_GLASS_BLUR = 16;
 const ENGINE_NAMES = Object.freeze({performance:'御风性能引擎',refraction:'棱光折射引擎'});
 const NS = 'http://www.w3.org/2000/svg';
@@ -622,7 +622,7 @@ const PRESETS_PREVIOUS = {
 };
 const DEFAULTS = {
     bubbleStyle: 'classic', bubbleBlur: 3.5, chatBackground: 'glass', chatVeil: 45, chatFontSize: 0, firstLineIndent: false, justifyText: false, compatibilityMode: 'auto', androidWebViewRefract: false, iosSvgTrial: false, iosMaterial: true,
-    enabled: true, float: true, islands: true, fold: true, topShortcut1: '', topShortcut2: '', qrFold: true, composerLayout: 'split', home: true, toneBtn: true, homeName: 'NVWA 用户', icons: true, refract: true, refractMes: true, font: true, tone: 'time', dayStart: 7, dayEnd: 19, avatar: 'line', orb: true, panelRead: true, dock: false, floatBall: true, ballSnap: true, ballFuse: true, ballSide: 'right', ballY: 0.62, ballFx: 0.92, ballFy: 0.6, ballDock: false,
+    enabled: true, float: true, islands: true, fold: true, topShortcut1: '', topShortcut2: '', qrFold: true, composerLayout: 'split', home: true, toneBtn: true, homeName: 'NVWA 用户', icons: true, refract: true, refractMes: true, font: true, tone: 'time', dayStart: 7, dayEnd: 19, avatar: 'line', orb: true, panelRead: true, panelOpacity: null, dock: false, floatBall: true, ballSnap: true, ballFuse: true, ballSide: 'right', ballY: 0.62, ballFx: 0.92, ballFy: 0.6, ballDock: false,
     webPreset: 'clear', mobileTilt: false, glassStyle: 'original', engine: 'physical', follow: true, pLight: 135, customTextTone: 'auto', customWallpaper: '', dayWallpaper: '', nightWallpaper: '', previousToneWall: '', readingStyle: 'warm', proseLeading: 0, proseInset: 0, typography: null,
     unifyToasts: false,
     labDepthScan: false, labPostMount: false, labCardLayout: false, ttLightInput: false, ttFastScroll: true, ttMaxPerformance: false, ttDispersion: false,
@@ -702,6 +702,7 @@ const S = ctx.extensionSettings[MODULE];
 if (Object.hasOwn(S, 'cardSolid')) { delete S.cardSolid; ctx.saveSettingsDebounced(); }
 S.chatVeil = normalizeChatVeil(S.chatVeil);
 S.chatFontSize = normalizeChatFontSize(S.chatFontSize);
+if (!Number.isInteger(S.panelOpacity) || S.panelOpacity < 0 || S.panelOpacity > 100) S.panelOpacity = null;
 migrateProseSpacing(S);
 S.bubbleStyle = S.bubbleStyle === 'double' ? 'double' : 'classic';
 S.bubbleBlur = normalizeBubbleBlur(S.bubbleBlur);
@@ -3541,6 +3542,22 @@ function followTone() {
         if (autoWallRequest === key) autoWallRequest = '';
     });
 }
+// null follows the device and tone. A manual 0% is a valid saved choice.
+function panelOpacityPercent() {
+    return S.panelOpacity ?? (window.__TAURITAVERN_HOST__?.platform === 'android' ? 97 : lightBg ? 76 : 74);
+}
+function syncPanelOpacity() {
+    const value = panelOpacityPercent();
+    root.style.setProperty('--ilg-panel-alpha', String(value / 100));
+    const range = document.getElementById('ilg-opt-panelOpacity');
+    if (!range) return;
+    range.closest('.ilg-row').hidden = range.disabled = !S.panelRead;
+    range.value = value;
+    const label = (S.panelOpacity === null ? '自动 · ' : '') + value + '%';
+    document.getElementById('ilg-opt-panelOpacity-v').textContent = label;
+    range.setAttribute('aria-valuetext', label);
+    paintRange(range);
+}
 async function applyTone() {
     const request = ++toneRequest, url = wallpaperUrl(), custom = !!url && !onToneWall();
     if (S.enabled && !chatBgLocked() && isPreviousWall(url) && wallKeys[S.tone] && wallFile(S.tone) !== S.previousToneWall && !autoWallRequest) {
@@ -3568,7 +3585,9 @@ async function applyTone() {
     else nextLight = url ? (await sampleLuminance(url)) > 0.6 : false;
     if (request !== toneRequest || url !== wallpaperUrl()) return;
     currentWallpaperSample = sampled;
+    const toneChanged = lightBg !== nextLight;
     lightBg = nextLight;
+    if (toneChanged && S.panelOpacity === null) syncPanelOpacity();
     root.classList.toggle('ilg-light', S.enabled && lightBg);
     syncToneBtn();
     root.style.setProperty('--ilg-tint', `rgba(255, 255, 255, ${lightBg ? Math.min(.7, S.tint + .08) : S.tint})`);
@@ -3703,6 +3722,7 @@ function applyRoot() {
     root.classList.toggle('ilg-orb-on', S.enabled && S.orb);
     root.classList.toggle('ilg-unify-toasts', S.enabled && S.unifyToasts === true);
     root.classList.toggle('ilg-panel-read', S.enabled && S.panelRead);
+    syncPanelOpacity();
     installMessageIcons();
     applyTone();
     applySurfaceSettings();
@@ -4110,11 +4130,19 @@ function iosTrialReport() {
         '视口与键盘: ' + JSON.stringify(viewportDiagnostic()),
         '短时交互采集: ' + JSON.stringify(interactionDiagnostics.report()),
         '控件材质: ' + S.glassStyle,
+        '面板加厚 / 不透明度 / 模糊设置: ' + !!S.panelRead + ' / ' + (S.panelOpacity === null ? '自动 ' : '') + panelOpacityPercent() + '% / ' + S.panelBlur + 'px',
         ...(S.glassStyle === 'original' && S.engine === 'physical' ? ['映卿参数: ' + JSON.stringify({profile:S.profile,bezel:S.pBezel,strength:S.pStrength,aberration:S.pAberration,effectiveAberration:physicalSpread(),barBlur:S.barBlur})] : []),
         'Web 预设: ' + WEB_PRESETS[S.webPreset].label,
         '状态: ' + statusText(),
         '消息玻璃: ' + (document.body.classList.contains('bubblechat') ? '按气泡消息及背景设置绘制' : '未使用气泡样式；不影响顶栏和输入框'),
     ];
+    for (const panel of document.querySelectorAll('#top-settings-holder > .drawer > .drawer-content, dialog.popup.ilg-glass[open]')) {
+        const rect = panel.getBoundingClientRect();
+        if (!rect.width || !rect.height || rect.bottom <= 0 || rect.right <= 0 || rect.top >= innerHeight || rect.left >= innerWidth) continue;
+        const style = getComputedStyle(panel);
+        const filter = style.backdropFilter || style.webkitBackdropFilter || 'none';
+        rows.push((panel.matches('dialog') ? '弹窗' : '抽屉') + '计算样式: ' + style.backgroundColor + ' / ' + (filter.includes('url(') ? 'SVG' : filter));
+    }
     // The split composer's shared parent is intentionally clear, including the gap.
     const split = root.classList.contains('ilg-composer-split');
     rows.push('输入区布局: ' + S.composerLayout + (split ? '（分体，父层透明，分别检查按钮和输入框）' : ''));
@@ -4171,6 +4199,14 @@ function buildPanel() {
         <option value="transparent">透明玻璃（保留边缘与圆角）</option>
       </select>
       <p class="ilg-hint" id="ilg-chat-background-hint">适用于经典气泡和保留原有外框的自定义卡片，不改变框外壁纸。</p>
+    </div>
+    <div class="ilg-row">
+      <label for="ilg-opt-panelOpacity"><span>面板不透明度</span><output id="ilg-opt-panelOpacity-v" for="ilg-opt-panelOpacity"></output></label>
+      <div class="ilg-panel-opacity-controls">
+        <input type="range" id="ilg-opt-panelOpacity" min="0" max="100" step="1" aria-describedby="ilg-panel-opacity-hint">
+        <button type="button" class="menu_button" id="ilg-panel-opacity-reset" aria-label="恢复自动面板不透明度">自动</button>
+      </div>
+      <p class="ilg-hint" id="ilg-panel-opacity-hint">向右拖动可遮住背景，100% 完全不透。即时保存。</p>
     </div>
     <div class="ilg-row ilg-reading-filter-row">
       <label for="ilg-opt-chatVeil"><span>消息背景滤镜强度</span><output id="ilg-opt-chatVeil-v" for="ilg-opt-chatVeil">45%</output></label>
@@ -4350,6 +4386,14 @@ function buildPanel() {
     document.getElementById('ilg-chat-font-reset').addEventListener('click', () => saveChatFont(0));
     const classicBackground = document.getElementById('ilg-opt-chatBackground');
     const classicBackgroundHint = document.getElementById('ilg-chat-background-hint');
+    const panelRange = document.getElementById('ilg-opt-panelOpacity');
+    const savePanelOpacity = value => {
+        S.panelOpacity = value;
+        syncPanelOpacity();
+        ctx.saveSettingsDebounced();
+    };
+    panelRange.addEventListener('input', () => savePanelOpacity(panelRange.valueAsNumber));
+    document.getElementById('ilg-panel-opacity-reset').addEventListener('click', () => savePanelOpacity(null));
     const veilRange = document.getElementById('ilg-opt-chatVeil');
     const bubbleBlurRange = document.getElementById('ilg-opt-bubbleBlur');
     const bubbleBlurOutput = document.getElementById('ilg-opt-bubbleBlur-v');
@@ -4401,6 +4445,7 @@ function buildPanel() {
     });
     const sync = () => {
         syncBubbleBackground();
+        syncPanelOpacity();
         syncChatFont();
         document.getElementById('ilg-opt-bubbleStyle').value = S.bubbleStyle;
         document.getElementById('ilg-opt-chatBackground').value = S.chatBackground;
@@ -4617,7 +4662,7 @@ function buildPanel() {
             return;
         }
         // 面板加厚：只改根节点 class 和面板模糊，重画一遍面板就行
-        if (k === 'panelRead') { root.classList.toggle('ilg-panel-read', S.enabled && S.panelRead); repaintAll(); ctx.saveSettingsDebounced(); return; }
+        if (k === 'panelRead') { root.classList.toggle('ilg-panel-read', S.enabled && S.panelRead); syncPanelOpacity(); repaintAll(); ctx.saveSettingsDebounced(); return; }
         if (!S.enabled || k === 'iosSvgTrial' || k === 'enabled' || k === 'refract' || k === 'refractMes' || k === 'islands' || k === 'fold') clearAll();
         applyRoot(); sync(); ctx.saveSettingsDebounced();
     }));
