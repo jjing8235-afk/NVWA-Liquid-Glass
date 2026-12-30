@@ -5,7 +5,7 @@ import { migrateProseSpacing, normalizeTypography } from './typography.js';
 const OMIT = new Set(['enabled','customWallpaper','dayWallpaper','nightWallpaper','previousToneWall','cssCleaned','cssBackup','cssBackupAt','lookBackup','themeBackup']);
 const ENUMS = {
     bubbleStyle:['classic','double'], chatBackground:['glass','transparent'], compatibilityMode:['auto','blur'],
-    tone:['time','system','auto','light','dark'], avatar:['line','side'],
+    tone:['time','system','auto','light','dark'], avatar:['line','side'], floorMode:['top','avatar'],
     ballSide:['left','right'], webPreset:['clear','thin','soft','crystal'],
     composerLayout:['classic','unified','split'], glassStyle:['original','liquid-web'], engine:['physical','legacy'],
     customTextTone:['auto','dark','light'], readingStyle:['warm','classic','moon','sunny'],

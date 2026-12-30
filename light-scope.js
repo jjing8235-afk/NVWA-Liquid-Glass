@@ -25,7 +25,7 @@ export function createLightScope(root) {
         if (!state.applied) { el.classList.add('ilg-pose-surface'); state.applied = true; }
         // The tiny floor label keeps its original rim; an extra raster layer
         // changes its subpixel contour and saves little descendant work.
-        if (layered && el.id !== 'ilg-floor') {
+        if (layered && el.id !== 'ilg-floor' && !state.local) {
             mount(el, state);
             if (state.x !== point.x || state.y !== point.y) {
                 // A 64% x 240% layer bounds the original 32% x 120% ellipse.
@@ -44,9 +44,9 @@ export function createLightScope(root) {
             if (active !== !!point) { active = !!point; root.classList.toggle('ilg-tilt-light', active); }
             for (const [el, state] of targets) apply(el, state);
         },
-        visibility(el, visible) {
+        visibility(el, visible, local = false) {
             let state = targets.get(el);
-            if (!state) { state = { visible: !!visible, applied: false, x: null, y: null, overlay: null, layer: null }; targets.set(el, state); }
+            if (!state) { state = { local, visible: !!visible, applied: false, x: null, y: null, overlay: null, layer: null }; targets.set(el, state); }
             else state.visible = !!visible;
             apply(el, state);
         },

@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 
 // Run the extension's real paragraph observer against both streaming DOM shapes.
 const source = fs.readFileSync(new URL('../../index.js', import.meta.url), 'utf8');
+const typography = fs.readFileSync(new URL('../../typography.js', import.meta.url), 'utf8');
+const indent = typography.slice(typography.indexOf('export const supportsEachLine'), typography.indexOf('export function createTypographyStudio')).replaceAll('export ', '');
 const start = source.indexOf('const PROSE_MARKS =');
 const end = source.indexOf('const CARD_MARK_CLASSES =', start);
 assert(start >= 0 && end > start);
@@ -19,6 +21,7 @@ try {
     page.on('pageerror', e => errors.push(e.message));
     await page.setContent('<main id="chat"><div class="mes"><div class="mes_text"></div></div></main>');
     await page.addScriptTag({content:`
+        ${indent}
         const chatEl = document.getElementById('chat');
         window.invalidations = 0;
         const messageRendering = {invalidate(el) {
@@ -44,6 +47,15 @@ try {
         last.textContent = '替换文本节点';
         await settle();
         const textOnly = {scans, invalidations: invalidations - before};
+        const widget = document.createElement('section');
+        widget.innerHTML = '<button>0</button>';
+        text.prepend(widget);
+        await settle();
+        scans = 0;
+        widget.firstChild.style.opacity = '.7';
+        widget.firstChild.textContent = '1';
+        await settle();
+        if (scans) throw Error('A sibling widget must not reclassify all paragraphs');
         last.innerHTML = '<button>操作</button>';
         await settle();
         const control = last.className;
@@ -72,6 +84,7 @@ try {
     });
     await page.goto('http://nvwa.test/chat');
     await page.addScriptTag({content:`
+        ${indent}
         window.__TAURITAVERN_HOST__ = {platform:'android'};
         window.__ilgLoaded = '/';
         const cardDirty = new Set(), plainStreamCards = new WeakSet();

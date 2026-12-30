@@ -1,3 +1,7 @@
+# 2.1.2 · 楼层与回复统计
+
+从正式版 f78587a 升级，运行代码来自候选 e2aeba5，沿用正式安装器、主题、更新地址和 iosLiquidGlass v9。message-info.js 负责显示楼层与回复统计。delete-selection.js 读取酒馆的选择范围，删除和取消仍由宿主处理。验证范围见 VALIDATION.json。
+
 # 2.1.0 · 凌风
 
 基于正式 8399ee1 合入测试 26a9309 的运行改动，保留正式安装器、主题、顶栏留位和移动端顶栏配色。沿用 iosLiquidGlass v9。dev 下的测试辅助模块不参与扩展启动。验证范围见 VALIDATION.json。

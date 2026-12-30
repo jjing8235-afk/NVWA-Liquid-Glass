@@ -56,54 +56,89 @@ export function createTTPerformanceEngine({ isBusy = () => false } = {}) {
     };
 }
 
-// Two samples distinguish a fling from a single anchor correction. Once in
-// motion, don't read scrollTop again until the next gesture.
-function createScrollGlass({ enabled, restore }) {
+// Two samples distinguish a fling from a single anchor correction.
+function createScrollGlass({ enabled, restore, prioritize = rows => rows }) {
     const waiting = new Set();
-    let last = -Infinity, position = 0, timer = 0, deferred = 0, restored = 0;
+    let last = -Infinity, lastFast = -Infinity, position = 0, timer = 0, frame = 0, deferred = 0, restored = 0;
     let touching = false, batches = 0;
-    // WebView may deliver scroll events in bursts. A short gap while dragging
-    // isn't a release. Keep a safety timeout for interrupted touch sequences.
     function schedule() {
         clearTimeout(timer);
-        timer = setTimeout(settle, touching ? 800 : 220);
+        // Small momentum steps must not restart the pause after the last fast step.
+        const wait = (touching ? 170 : 105) - (now() - lastFast);
+        timer = setTimeout(beginRestore, Math.max(0, wait));
     }
     function touch(event) {
-        touching = event.type !== 'touchcancel' && event.targetTouches.length > 0;
+        const down = event.type !== 'touchcancel' && event.targetTouches.length > 0;
+        if (touching === down) return;
+        touching = down;
         if (timer) schedule();
     }
-    function settle() {
-        clearTimeout(timer);
+    function beginRestore() {
         timer = 0;
-        touching = false;
-        last = -Infinity;
         if (!waiting.size) return;
-        const rows = [...waiting].filter(el => el.isConnected);
+        const rows = prioritize([...waiting].filter(row => row.isConnected));
         waiting.clear();
-        restored += rows.length;
+        for (const row of rows) waiting.add(row);
+        if (waiting.size) frame = requestAnimationFrame(restoreFrame);
+    }
+    function cancelRestore() {
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
+    }
+    function flush(limit) {
+        const rows = [];
+        for (const row of waiting) {
+            waiting.delete(row);
+            if (row.isConnected) rows.push(row);
+            if (rows.length >= limit) break;
+        }
         if (rows.length) {
+            restored += rows.length;
             batches++;
             restore(rows);
         }
     }
+    function restoreFrame() {
+        frame = 0;
+        // Two messages per frame keep the final viewport from rebuilding in one burst.
+        flush(2);
+        if (waiting.size) frame = requestAnimationFrame(restoreFrame);
+    }
+    function settle() {
+        clearTimeout(timer);
+        cancelRestore();
+        timer = 0;
+        touching = false;
+        last = lastFast = -Infinity;
+        flush(Infinity);
+    }
     function scroll(chat) {
         if (!enabled()) return;
-        if (!timer) {
-            const t = now(), elapsed = t - last, y = chat.scrollTop;
-            const distance = Math.abs(y - position);
-            position = y;
-            last = t;
-            if (elapsed > 100 || distance < Math.max(8, elapsed * 0.75)) return;
-        }
+        const y = chat.scrollTop;
+        if (y === position) return;
+        const t = now(), elapsed = t - last, distance = Math.abs(y - position);
+        position = y;
+        last = t;
+        if (elapsed > 100 || distance < Math.max(8, elapsed * 0.75)) return;
+        lastFast = t;
+        cancelRestore();
         schedule();
     }
-    function defer(el, item) {
-        if (!item.visible && waiting.delete(el)) return item.renderPath === 'blur';
-        if (!timer || !item.visible || !item.bubbleReading || item.renderPath !== 'blur'
-            || item.largeWebView || !enabled() || el.querySelector('.edit_textarea')) return false;
-        waiting.add(el);
-        deferred++;
-        return true;
+    function defer(el, item, path = item.renderPath) {
+        const holding = timer || frame && waiting.has(el);
+        if (!holding || !item.bubbleReading || item.largeWebView || !enabled()
+            || (path && path !== 'blur' && path !== 'physical') || el.querySelector('.edit_textarea')) {
+            waiting.delete(el);
+            return false;
+        }
+        // Keep existing refraction inside the prewarm band. A row leaving
+        // that band is offscreen and can release its active backdrop safely.
+        const physical = path === 'physical';
+        if (item.visible && !physical) {
+            if (!waiting.has(el)) deferred++;
+            waiting.add(el);
+        } else waiting.delete(el);
+        return item.visible || !physical;
     }
     return { scroll, touch, settle, defer, release: el => waiting.delete(el),
         status: () => ({ enabled: !!enabled(), active: !!timer, touching, pending: waiting.size, deferred, restored, batches }) };

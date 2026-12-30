@@ -33,6 +33,7 @@ const bar = surface('bar'), pill = surface('pill'), settings = { enabled: true, 
 let luminance = 0.9;
 const adapt = source.slice(source.indexOf('function backdropPassesThreshold('), source.indexOf("chatEl.addEventListener('scroll', scheduleAdapt"));
 const adaptEnv = {
+    viewportTimer: 0,
     S: settings, islands: [], PILL_SEL: '#pill', lightBg: false,
     isTopSurface:()=>false,readWallpaperBackdrop:()=>null,applyTopTone(){},topIconTones:()=>[],
     document: { getElementById: id => id==='ilg-floor'?null:bar, querySelector: () => pill, body: { dataset: {} } },
@@ -40,6 +41,11 @@ const adaptEnv = {
     requestAnimationFrame: fn => later(fn, 16), setTimeout: later,
 };
 const schedule = vm.runInNewContext(adapt + ';scheduleAdapt', adaptEnv);
+adaptEnv.viewportTimer = 1;
+schedule();
+advance(0);
+assert.equal(samples, 0);
+adaptEnv.viewportTimer = 0;
 for (let t = 0; t <= 960; t += 16) { advance(t); schedule(); schedule(); }
 advance(980); luminance = 0.1; schedule(); advance(1200);
 assert(samples <= 12 * 16, 'Continuous scrolling must not sample every frame');

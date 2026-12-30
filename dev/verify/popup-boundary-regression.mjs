@@ -13,9 +13,9 @@ const ownedBody=source.match(/function popupOwnsStyle\(el\) \{([\s\S]*?)\n\}/)[1
 const panelSelector=source.match(/const ADAPTED_PANEL_SEL = '([^']+)'/)[1];
 const panelBody=source.match(/function adaptedPanel\(el\) \{([\s\S]*?)\n\}/)[1];
 function adapted(el){return vm.runInNewContext('(function(el){'+panelBody+'})(el)',{el,isNativePopup:native,ADAPTED_PANEL_SEL:panelSelector});}
-function ownsStyle(el){return vm.runInNewContext('(function(el){'+ownedBody+'})(el)',{el,adaptedPanel:adapted});}
+function ownsStyle(el){return vm.runInNewContext('(function(el){'+ownedBody+'})(el)',{el,adaptedPanel:adapted,AUTHOR_CONTENT:source.match(/const AUTHOR_CONTENT = '([^']+)'/)[1]});}
 function native(el,host=ctx){return vm.runInNewContext('(function(el){'+nativeBody+'})(el)',{el,ctx:host,NATIVE_POPUP_SEL:selector});}
-function popup(matches=true){return {matches(s){assert.equal(s,selector);return matches;},querySelector(){return null;}};}
+function popup(matches=true,lightweight=false){return {classList:{contains:name=>lightweight&&name==='ilg-message-delete-popup'},matches(s){assert.equal(s,selector);return matches;},querySelector(){return null;}};}
 const standard=popup();registry.push({dlg:standard});assert(native(standard));
 assert(!native(popup()),'An unregistered look-alike is not a host popup');
 const transparent=popup(false);registry.push({dlg:transparent});assert(!native(transparent));
@@ -23,12 +23,13 @@ assert(!native(standard,{}),'Absent host capability must not claim ownership');
 passed.push('Only registered non-transparent host Popup instances qualify; look-alikes and absent API fail closed');
 function track({id='',container=null,inDrawer=false}={}){return vm.runInNewContext('(function(el){'+trackBody+'})(el)',{el:{id,closest:()=>container},isNativePopup:native,popupOwnsStyle:ownsStyle,inDrawer:()=>inDrawer});}
 assert(track({container:standard}));assert(!track({container:popup()}));
+const messageDelete=popup(true,true);registry.push({dlg:messageDelete});assert(!track({container:messageDelete}));
 assert(!track({id:'world_popup',inDrawer:true}));assert(track({id:'nonQRFormItems'}));
 passed.push('Host confirmation is trackable; custom dialogs and worldbook double-glass are not');
 for(const token of ['data-ilg-preserve','preserveForeign','OWN_BODY','addPopupClose']) assert(!source.includes(token),token+' must not be present');
 for(const token of ['data-ilg-preserve','ilg-popup-x']) assert(!css.includes(token),token+' must not be present');
 assert(source.includes("track(floorChip, 'bar')"));assert(!source.includes("track(floorChip, 'toast')"));
-assert(css.includes('dialog.popup.ilg-glass > .popup-body > .popup-controls > .menu_button'));
+assert(css.includes('dialog.popup:is(.ilg-glass, .ilg-message-delete-popup) > .popup-body > .popup-controls > .menu_button'));
 assert(css.includes('.popup-content, .popup-content *'));
 assert(css.includes(':where(#top-bar, #top-bar *, #top-settings-holder,'));
 const controlScope=source.match(/function ownsHostControl\(el\) \{[^]*?\n\}/)[0];

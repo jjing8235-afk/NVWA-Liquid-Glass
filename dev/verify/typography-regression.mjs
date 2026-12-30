@@ -9,7 +9,9 @@ assert.deepEqual(normalizeTypography({'body-mark':'rail','quote-mark':'wave'}),{
 assert.deepEqual(normalizeTypography({'quote-mark':'wash'}),{'quote-mark':'wash'});
 const styled={'body-style':'italic','body-scale':1.15,'quote-weight':700,'quote-style':'normal','quote-scale':1.25};
 assert.deepEqual(normalizeTypography(styled),styled);
-const rejected=[null,[],{size:'20'},{size:Infinity},{leading:4},{tracking:-.19},{align:'right'},{'quote-mark':'glow'},{'body-mark':'wave'},{'quote-mark':'rail'},
+const effects={'body-face':'device','quote-face':'browser','body-outline':.4,'quote-edge':'#123456','em-shadow':'deep','link-tracking':.2,'block-shade':'#eeffee'};
+assert.deepEqual(normalizeTypography(effects),effects);
+const rejected=[{'body-outline':1.6},{'quote-outline':-1},{'strong-shadow':'unknown'},{'body-edge':'red'},{'link-tracking':.4},null,[],{size:'20'},{size:Infinity},{leading:4},{tracking:-.19},{align:'right'},{'quote-mark':'glow'},{'body-mark':'wave'},{'quote-mark':'rail'},
     {'body-style':'oblique 20deg'},{'body-scale':.95},{'quote-scale':'1.15'},{'quote-scale':1.6},
     {'body-face':'system:Arial", url(x)'},{'body-face':'file:../fake.ttf'},{'body-face':'file:unsafe.svg'},
     {'body-day':'rgb(1,2,3)'},{'body-day':'#abcdefgh'},{'font-feature-settings':'anything'},JSON.parse('{"__proto__":{}}')];
@@ -24,6 +26,7 @@ const spacingBookmark=createAppearanceBookmark({readingStyle:'warm',proseLeading
 assert.deepEqual(spacingBookmark.read(spacingBookmark.capture(oldSettings)),migrated);
 const combined=spacingBookmark.read({version:1,savedAt:'2026-11-19T00:00:00Z',values:{proseLeading:2.3,proseInset:9}});
 assert.deepEqual(combined,{proseLeading:0,proseInset:0,typography:{leading:2.3,inset:9}});
+assert.deepEqual(bookmark.read(bookmark.capture({...settings,typography:effects})).typography,effects);
 const snapshot=bookmark.capture(settings);
 assert.equal(bookmark.read(snapshot).bubbleStyle,'classic');
 assert.equal(bookmark.read(bookmark.capture({...settings,bubbleStyle:'double'})).bubbleStyle,'double');

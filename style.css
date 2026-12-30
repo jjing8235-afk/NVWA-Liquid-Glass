@@ -99,23 +99,23 @@ html.ilg body.bubblechat #chat .mes {
 
 
 /* ---------- 酒馆原生通用弹窗：只换外壳和原生控件，不覆盖内容区 ---------- */
-html.ilg body dialog.popup.ilg-glass {
+html.ilg body dialog.popup:is(.ilg-glass, .ilg-message-delete-popup) {
     border-color: transparent;
     border-radius: 20px;
     background-color: var(--SmartThemeBlurTintColor);
     color: var(--SmartThemeBodyColor);
 }
-html.ilg body dialog.popup.ilg-glass > .popup-body {
+html.ilg body dialog.popup:is(.ilg-glass, .ilg-message-delete-popup) > .popup-body {
     min-width: 0;
     max-width: 100%;
 }
-html.ilg body dialog.popup.ilg-glass > .popup-body > .popup-controls {
+html.ilg body dialog.popup:is(.ilg-glass, .ilg-message-delete-popup) > .popup-body > .popup-controls {
     flex-wrap: wrap;
     gap: 10px;
     max-width: 100%;
     padding-bottom: 10px;
 }
-html.ilg body dialog.popup.ilg-glass > .popup-body > .popup-controls > .menu_button {
+html.ilg body dialog.popup:is(.ilg-glass, .ilg-message-delete-popup) > .popup-body > .popup-controls > .menu_button {
     min-height: 44px;
     padding: 10px 18px;
     border-radius: 12px;
@@ -123,7 +123,7 @@ html.ilg body dialog.popup.ilg-glass > .popup-body > .popup-controls > .menu_but
     overflow-wrap: anywhere;
 }
 /* 保留宿主确认按钮的红色语义，但浅色模式下也必须使用高对比白字。 */
-html.ilg body dialog.popup.ilg-glass > .popup-body > .popup-controls > .popup-button-ok {
+html.ilg body dialog.popup:is(.ilg-glass, .ilg-message-delete-popup) > .popup-body > .popup-controls > .popup-button-ok {
     color: #fff;
 }
 html.ilg body dialog.popup.ilg-glass > .popup-body > .popup-input {
@@ -131,13 +131,46 @@ html.ilg body dialog.popup.ilg-glass > .popup-body > .popup-input {
     background-color: var(--ilg-field);
     color: var(--SmartThemeBodyColor);
 }
-html.ilg body dialog.popup.ilg-glass[open]::backdrop {
+html.ilg body dialog.popup:is(.ilg-glass, .ilg-message-delete-popup)[open]::backdrop {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     background-color: rgba(0, 0, 0, 0.28);
 }
-html.ilg.ilg-light body dialog.popup.ilg-glass[open]::backdrop {
+html.ilg.ilg-light body dialog.popup:is(.ilg-glass, .ilg-message-delete-popup)[open]::backdrop {
     background-color: rgba(30, 40, 70, 0.14);
+}
+
+/* Message deletion keeps its native modal and uses a static surface throughout the motion. */
+html.ilg body dialog.popup.ilg-message-delete-popup {
+    background-color: rgba(18, 20, 30, .96);
+    border-color: rgba(255, 255, 255, .14);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+html.ilg.ilg-light body dialog.popup.ilg-message-delete-popup {
+    background-color: rgba(248, 249, 252, .97);
+    border-color: rgba(25, 35, 55, .14);
+}
+html.ilg body dialog.popup.ilg-message-delete-popup[opening]:not([closing]) {
+    animation: ilg-message-confirm-in var(--popup-animation-speed, 125ms) ease-out;
+}
+html.ilg body dialog.popup.ilg-message-delete-popup[closing] {
+    animation: ilg-message-confirm-out var(--popup-animation-speed, 125ms) ease-in;
+}
+@keyframes ilg-message-confirm-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes ilg-message-confirm-out {
+    from { opacity: 1; transform: none; }
+    to { opacity: 0; transform: translateY(4px); }
+}
+/* Complete the host's animationend lifecycle even when motion is reduced. */
+html.ilg body.reduced-motion dialog.popup.ilg-message-delete-popup {
+    --popup-animation-speed: 1ms;
+}
+@media (prefers-reduced-motion: reduce) {
+    html.ilg body dialog.popup.ilg-message-delete-popup { --popup-animation-speed: 1ms; }
 }
 
 /* ---------- 抽屉、弹窗、菜单：圆角 + 去硬边框，底色沿用主题 ---------- */
@@ -1707,6 +1740,17 @@ html.ilg body #ilg-fold-menu .ilg-fold-label { font-size: 12.5px; letter-spacing
     html.ilg body #ilg-fold-menu .ilg-fold-label { font-size: 13px; }
 }
 
+/* Preserve host animationend without scaling the filtered dialog. */
+@keyframes ilg-popup-in { from { opacity: 0; } }
+@keyframes ilg-popup-out { to { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+    html.ilg.ilg-mobile body dialog.popup.ilg-glass[opening]:not([closing]) {
+        animation: ilg-popup-in min(140ms, var(--popup-animation-speed)) ease-out;
+    }
+    html.ilg.ilg-mobile body dialog.popup.ilg-glass[closing] {
+        animation: ilg-popup-out min(100ms, var(--popup-animation-speed)) ease-in;
+    }
+}
 /* Native drawers resolve their final height once; do not rebuild glass at every intermediate height. */
 html.ilg body #top-settings-holder > .drawer > .drawer-content {
     transition: none;
@@ -2771,6 +2815,11 @@ html.ilg body #chat .mes:has(.nvt-bar) .mes_block {
 /* 只缩进普通正文的直接段落；不向容器继承，避开有样式或交互内容的段落。判断在 index.js 的 markProse（.ilg-indentable），不再用 :has()。 */
 html.ilg.ilg-indent body #chat .mes:not(.smallSysMes):not([is_system="true"]) .mes_text > p.ilg-indentable {
     text-indent: 2em;
+}
+@supports (text-indent: 2em each-line) {
+    html.ilg.ilg-indent body #chat .mes:not(.smallSysMes):not([is_system="true"]) .mes_text > p.ilg-indentable {
+        text-indent: 2em each-line;
+    }
 }
 
 /* ---------- 角色目录：安静的工具栏、竖幅封面与清晰的信息层级 ---------- */
@@ -4084,9 +4133,6 @@ html.ilg body.bubblechat #chat :is(.ilg-message-wallpaper-plane, .ilg-message-wa
     position: absolute;
     pointer-events: none;
 }
-html.ilg.ilg-tt-android body.bubblechat #chat .ilg-message-wallpaper-plane {
-    will-change: transform;
-}
 /* A compact TT editor fits in a single plane. Keep its crop independent
    of the changing keyboard viewport, with the same optical settings. */
 html.ilg.ilg-tt-android body.bubblechat #chat .mes.ilg-message-viewport.ilg-bounded-editor > .ilg-message-clip > .ilg-message-glass {
@@ -4117,10 +4163,35 @@ html.ilg body.bubblechat #chat .ilg-message-wallpaper-host::after {
 html.ilg.ilg-bubble-double body.bubblechat:not(.no-blur,.waifuMode) #chat .ilg-message-bounded-glass .ilg-message-clip > .ilg-message-wallpaper-host::after {
     background-image: linear-gradient(90deg,rgba(240,250,255,.48),rgba(216,235,250,.20) 8px,rgba(202,224,245,.12) 17px,transparent 29px,transparent calc(100% - 24px),rgba(13,23,37,.20) calc(100% - 7px),rgba(244,248,255,.33));
 }
-/* Leave the stronger painted fallback for wallpaper slices without a physical rim. */
-html.ilg.ilg-bubble-double body.bubblechat #chat .ilg-message-wallpaper-host:has(> .ilg-message-wallpaper-rim:not(.ilg-rim-off)) {
-    --ilg-wallpaper-core-min: max(3.5px, var(--ilg-bubble-inner-blur, 0px));
+/* Keep all four edges attached to the row. Only the sampled image is sticky. */
+html.ilg body.bubblechat #chat .ilg-message-clip > .ilg-message-sheet {
+    position: absolute;
+    inset: var(--ilg-bubble-seam) var(--ilg-bubble-inset) var(--ilg-bubble-inset);
+    border-radius: max(0px, calc(var(--ilg-bubble-r) - var(--ilg-bubble-inset)));
+    overflow: clip;
+    outline: 1px solid var(--ilg-bubble-edge);
+    outline-offset: -1px;
+    pointer-events: none;
 }
+html.ilg body.bubblechat #chat .ilg-message-sheet > .ilg-message-wallpaper-plane {
+    position: sticky;
+    top: calc(-1 * var(--ilg-chat-top-space, 0px) - var(--ilg-wallpaper-bleed));
+    margin-block: -100vh;
+    margin-block: -100dvh;
+    margin-inline: calc(-1 * (var(--ilg-wallpaper-bleed) + var(--ilg-bubble-inset)));
+    height: calc(100vh + 2 * var(--ilg-wallpaper-bleed));
+    height: calc(100dvh + 2 * var(--ilg-wallpaper-bleed));
+}
+/* The compact editor uses row coordinates for both the host and the sample. */
+html.ilg.ilg-tt-android body.bubblechat #chat .ilg-bounded-editor .ilg-message-sheet > .ilg-message-wallpaper-plane {
+    position: absolute;
+    margin: 0;
+    height: auto;
+    inset: calc(-1 * (var(--ilg-wallpaper-bleed) + var(--ilg-bubble-seam)))
+        calc(-1 * (var(--ilg-wallpaper-bleed) + var(--ilg-bubble-inset)))
+        calc(-1 * (var(--ilg-wallpaper-bleed) + var(--ilg-bubble-inset)));
+}
+html.ilg body:is(.no-blur, .waifuMode) #chat .ilg-message-sheet { display: none; }
 html.ilg.ilg-bubble-double body.bubblechat:not(.no-blur,.waifuMode) #chat .ilg-message-bounded-glass .ilg-message-clip > .ilg-message-wallpaper-host:has(> .ilg-message-wallpaper-rim:not(.ilg-rim-off))::after {
     background-image: linear-gradient(90deg, rgba(244,250,255,.18), transparent 6px, transparent calc(100% - 5px), rgba(244,250,255,.08));
 }
@@ -5264,7 +5335,7 @@ html.ilg.ilg-float.ilg-kb-open body #chat {
     scroll-padding-bottom: calc(var(--ilg-form-h) + var(--ilg-gap) * 2 + var(--ilg-kb));
 }
 /* 键盘开着时首页问候、悬浮小球让开输入区 */
-html.ilg.ilg-kb-open body #ilg-ball { visibility: hidden; }
+html.ilg.ilg-kb-open body :is(#ilg-ball, #ilg-ball-glass, #ilg-ball-glass-shade, #ilg-ball-bridge, #ilg-ball-shade) { visibility: hidden; }
 
 /* 2026-11-09 手机触摸区域：输入区和顶栏的 40px 按钮外圈多给 2px 的透明点击范围，凑够 44px，图标大小不变。 */
 @media (pointer: coarse) {
@@ -5327,8 +5398,8 @@ html.ilg.ilg-kb-open body #ilg-ball { visibility: hidden; }
     /* An existing theme can supply an important light halo from the user stylesheet. */
     html.ilg.ilg-custom-wallpaper body #chat > .mes:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"])) > .mes_block > .mes_text:not([style]) > .ilg-prose,
     html.ilg.ilg-custom-wallpaper body #chat > .mes:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"])) > .mes_block > .mes_text:not([style]) > .ilg-prose :is(q, em, i, strong, b, a) {
-        text-shadow: none !important;
-        -webkit-text-stroke: 0 !important;
+        text-shadow: var(--ilg-type-shadow, var(--ilg-bubble-ink-shadow, none)) !important;
+        -webkit-text-stroke: var(--ilg-type-stroke, 0) !important;
     }
     html.ilg.ilg-custom-wallpaper body #chat > .mes:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)) > .mes_block > .ch_name :is(.name_text, .timestamp) {
         color: var(--ilg-wall-ink);
@@ -5336,8 +5407,10 @@ html.ilg.ilg-kb-open body #ilg-ball { visibility: hidden; }
     }
 }
 
-/* 双层玻璃只在用户主动选择后生效。外层采样壁纸，内层再做一次轻模糊。 */
+/* 双层玻璃的内层负责调节明暗，轻微补回混合时损失的色彩。 */
 @media not (forced-colors: active) {
+    html.ilg.ilg-bubble-double { --ilg-bubble-chroma: 1.08; --ilg-bubble-hl: var(--ilg-hl); }
+    html.ilg.ilg-bubble-double.ilg-light { --ilg-bubble-chroma: 1.25; }
     html.ilg:where(.ilg-bubble-double) body.bubblechat:not(.waifuMode, .no-blur) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)) {
         --ilg-bubble-r: min(46px, calc(var(--ilg-radius) + 12px));
         --ilg-bubble-inset: 10px;
@@ -5346,13 +5419,22 @@ html.ilg.ilg-kb-open body #ilg-ball { visibility: hidden; }
         --ilg-bubble-pad-y: 16px;
         --ilg-bubble-head: 37px;
         --ilg-bubble-avatar-top: 21px;
-        --ilg-bubble-key: rgba(240, 248, 255, .64);
+        --ilg-bubble-key: rgba(240, 248, 255, calc(var(--ilg-bubble-hl) * 1.45));
         --ilg-bubble-return: rgba(255, 219, 202, .30);
-        --ilg-bubble-seam-key: rgba(247, 246, 255, .35);
-        --ilg-bubble-seam-return: rgba(255, 223, 205, .14);
-        --ilg-bubble-edge: rgba(239, 246, 255, .12);
+        --ilg-bubble-seam-key: rgba(255, 249, 245, calc(var(--ilg-bubble-hl) * 1.38));
+        --ilg-bubble-seam-return: rgba(255, 223, 205, .23);
+        --ilg-bubble-edge: rgba(239, 246, 255, calc(.08 + var(--ilg-bubble-hl) * .38));
         --ilg-bubble-cut: rgba(17, 15, 24, .26);
         --ilg-bubble-material-rgb: 18, 26, 38;
+        --ilg-bubble-limit: rgba(14, 17, 23, min(.94, calc(var(--ilg-mes-a, .12) * 1.58)));
+        --ilg-bubble-depth: inset 1px 1px 0 rgba(255, 248, 241, calc(var(--ilg-bubble-hl) * .48)),
+            inset -1px -1px 0 rgba(255, 230, 218, calc(var(--ilg-bubble-hl) * .36)),
+            inset 3px 4px 8px rgba(24, 14, 19, .16),
+            inset -3px -4px 9px rgba(255, 218, 191, .09),
+            0 2px 5px rgba(24, 14, 19, calc(var(--ilg-shadow-k, .5) * .26));
+        --ilg-bubble-sheen: linear-gradient(145deg, rgba(255,244,235,.055), rgba(12,22,30,.045) 36%, rgba(12,18,26,.12));
+        --ilg-bubble-blend: darken;
+        --ilg-bubble-ink-shadow: 0 1px 2px rgba(21, 13, 17, .95), 0 0 4px rgba(27, 15, 21, .78);
         --ilg-bubble-page-ink: var(--ilg-wall-ink, #f2f0ec);
         --ilg-bubble-page-muted: var(--ilg-wall-secondary, #c3ced6);
         --ilg-bubble-action-rim: rgba(244, 249, 255, .62);
@@ -5376,6 +5458,11 @@ html.ilg.ilg-kb-open body #ilg-ball { visibility: hidden; }
         --ilg-bubble-edge: rgba(255, 252, 248, .19);
         --ilg-bubble-cut: rgba(63, 47, 51, .25);
         --ilg-bubble-material-rgb: 255, 255, 255;
+        --ilg-bubble-limit: rgba(240, 238, 232, min(.96, calc(.66 + var(--ilg-mes-a, .12))));
+        --ilg-bubble-depth: none;
+        --ilg-bubble-sheen: none;
+        --ilg-bubble-blend: lighten;
+        --ilg-bubble-ink-shadow: none;
         --ilg-bubble-page-ink: var(--ilg-wall-ink, #222a31);
         --ilg-bubble-page-muted: var(--ilg-wall-secondary, #485761);
         --ilg-bubble-action-rim: rgba(255, 255, 255, .83);
@@ -5387,11 +5474,33 @@ html.ilg.ilg-kb-open body #ilg-ball { visibility: hidden; }
         --ilg-bubble-action-depth: rgba(34, 50, 71, .22);
         --ilg-bubble-action-ink: #111;
     }
-    /* The outer plane follows the chrome's resting tint, without input/menu contrast overrides. */
+    /* Double bubbles use the message tint or the selected Web recipe. */
     html.ilg:where(.ilg-bubble-double) body.bubblechat:not(.waifuMode, .no-blur) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)).ilg-phys::before { background: transparent; }
     html.ilg:where(.ilg-bubble-double) body.bubblechat:not(.waifuMode, .no-blur) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)).ilg-message-backdrop > .ilg-message-glass,
     html.ilg:where(.ilg-bubble-double) body.bubblechat:not(.waifuMode, .no-blur) #chat > .mes.ilg-glass.ilg-message-bounded-glass:where(:not(.ilg-card-renderer:not(.ilg-inline-card))) > .ilg-message-clip > .ilg-message-glass {
-        background: rgba(var(--ilg-bubble-material-rgb), var(--ilg-web-tint, var(--ilg-css-glaze, var(--ilg-control-a, .06))));
+        background: rgba(var(--ilg-bubble-material-rgb), var(--ilg-web-tint, calc(var(--ilg-mes-a, .12) * .48)));
+        background-image: var(--ilg-bubble-sheen, none);
+    }
+
+    /* Blend only against the empty glass. Darken leaves shadows alone, lighten
+       preserves highlights with dark ink. Keep the sampled rim in its own plane. */
+    html.ilg:where(.ilg-bubble-double) body.bubblechat:not(.waifuMode, .no-blur) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)) > .ilg-message-glass::after,
+    html.ilg:where(.ilg-bubble-double) body.bubblechat:not(.waifuMode, .no-blur) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)) > .ilg-message-clip > .ilg-message-glass:not(.ilg-message-wallpaper-host)::after {
+        content: "";
+        position: absolute;
+        inset: var(--ilg-bubble-seam) var(--ilg-bubble-inset) var(--ilg-bubble-inset);
+        border-radius: max(0px, calc(var(--ilg-bubble-r) - var(--ilg-bubble-inset)));
+        pointer-events: none;
+        background-color: var(--ilg-bubble-limit);
+        mix-blend-mode: var(--ilg-bubble-blend);
+    }
+    html.ilg:where(.ilg-bubble-double) body.bubblechat:not(.waifuMode, .no-blur) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)) > .ilg-message-clip > .ilg-message-glass:not(.ilg-message-wallpaper-host)::after {
+        inset-block: 0;
+        border-radius: 0;
+    }
+    html.ilg:where(.ilg-bubble-double) body.bubblechat:not(.waifuMode, .no-blur) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)) > .ilg-message-clip > .ilg-message-sheet > .ilg-message-wallpaper-plane {
+        background-color: var(--ilg-bubble-limit);
+        background-blend-mode: var(--ilg-bubble-blend);
     }
 
     /* 光沿弧边衰减。只画边缘，不对折射后的背景再铺一层白雾。 */
@@ -5416,6 +5525,7 @@ html.ilg.ilg-kb-open body #ilg-ball { visibility: hidden; }
         border: 1px solid var(--ilg-bubble-edge);
         z-index: -1;
         background: none;
+        box-shadow: var(--ilg-short-depth, var(--ilg-bubble-depth));
         -webkit-backdrop-filter: var(--ilg-bubble-inner-filter, none);
         backdrop-filter: var(--ilg-bubble-inner-filter, none);
     }
@@ -5442,16 +5552,82 @@ html.ilg.ilg-kb-open body #ilg-ball { visibility: hidden; }
             content: "";
             padding: .8px;
             background:
+                radial-gradient(ellipse 40px 32px at 7% 3%, rgba(255,255,255,calc(2.7 * var(--ilg-bubble-hl))), transparent),
+                radial-gradient(ellipse 74px 22px at 86% 99%, rgba(255,234,208,calc(1.9 * var(--ilg-bubble-hl))), transparent),
                 radial-gradient(ellipse var(--ilg-bubble-seam-key-span, 43%) 68% at 13% 0%, var(--ilg-bubble-seam-key), transparent 100%),
                 radial-gradient(ellipse 32% 53% at 92% 100%, var(--ilg-bubble-seam-return), transparent 100%),
                 linear-gradient(146deg, var(--ilg-bubble-edge), transparent 42%, var(--ilg-bubble-cut) 82%, var(--ilg-bubble-edge));
         }
     }
 
+    /* Small specular arcs only at the ends. The middle never needs a row-height mask. */
+    @supports ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
+        html.ilg.ilg-bubble-double body.bubblechat:not(.waifuMode, .no-blur) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)) > :is(.ilg-message-glass, .ilg-message-clip:has(> .ilg-message-sheet))::before,
+        html.ilg body.bubblechat #chat .ilg-message-sheet::before,
+        html.ilg body.bubblechat #chat .ilg-message-sheet::after {
+            content: "";
+            pointer-events: none;
+            position: absolute;
+            z-index: 1;
+            inset: 0 0 auto;
+            height: min(50%, calc(var(--ilg-bubble-r) + 12px));
+            box-sizing: border-box;
+            border-radius: inherit;
+            border-bottom-left-radius: 0;
+            border-bottom-right-radius: 0;
+            padding: 1.45px 1.1px 0;
+            background:
+                radial-gradient(ellipse 44px 37px at calc(8% + var(--ilg-glint-x, 0) * 27%) 8%, #fff 4%, rgba(213,245,255,.7) 39%, transparent 97%),
+                radial-gradient(ellipse 19% 10px at calc(70% - var(--ilg-glint-x, 0) * 29%) 0, #fff3d8, transparent),
+                radial-gradient(ellipse 26px 35px at 99% calc(43% + var(--ilg-glint-y, 0) * 38%), #ffede0, transparent);
+            opacity: min(calc(.68 + .32 * var(--ilg-bubble-hl)), calc(2.85 * var(--ilg-bubble-hl)));
+            -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+            mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+            -webkit-mask-composite: xor;
+            mask-composite: exclude;
+        }
+        html.ilg body.bubblechat #chat .ilg-message-sheet::after {
+            inset: auto 0 0;
+            border-radius: inherit;
+            border-top-left-radius: 0;
+            border-top-right-radius: 0;
+            padding: 0 1px 1.25px;
+            background:
+                radial-gradient(ellipse 68px 39px at calc(92% - var(--ilg-glint-x, 0) * 32%) 89%, #ffe5cc, transparent),
+                radial-gradient(ellipse 22% 9px at 17% 100%, #dff6ff, transparent);
+            opacity: min(.85, calc(2 * var(--ilg-bubble-hl)));
+        }
+        @media (prefers-reduced-motion: no-preference) {
+            html.ilg.ilg-tilt-light body:not(.reduced-motion) #chat :is(.ilg-message-glass, .ilg-message-clip).ilg-pose-surface {
+                --ilg-glint-x: var(--ilg-tilt-x, 0);
+                --ilg-glint-y: var(--ilg-tilt-y, 0);
+            }
+        }
+    }
     /* Guarded rows get real borders instead of full-row masks, and no second full-row blur. */
-    html.ilg:where(.ilg-bubble-double) body.bubblechat:not(.waifuMode, .no-blur) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)).ilg-message-viewport { --ilg-bubble-inner-filter: none; }
-    html.ilg:where(.ilg-bubble-double) body.bubblechat:not(.waifuMode, .no-blur) #chat > .mes.ilg-message-bounded-glass:has(> .ilg-message-clip > .ilg-message-glass > .ilg-message-wallpaper-rim:not(.ilg-rim-off))::after {
-        box-shadow: inset 0 1px 1px rgba(255,255,255,.25), inset 0 -1px .5px rgba(255,255,255,.08);
+    html.ilg:where(.ilg-bubble-double) body.bubblechat:not(.waifuMode, .no-blur) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)).ilg-message-viewport {
+        --ilg-bubble-inner-filter: none;
+        --ilg-short-depth: none;
+    }
+    /* The viewport carries the sharp inner bevel while the sampled texture
+       carries the soft reflection. Both follow the same rounded crop. */
+    html.ilg:where(.ilg-bubble-double) body.bubblechat:not(.waifuMode, .no-blur) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)).ilg-message-bounded-glass:has(> .ilg-message-clip > .ilg-message-wallpaper-host) > .mes_block::before,
+    html.ilg:where(.ilg-bubble-double) body.bubblechat:not(.waifuMode, .no-blur) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)).ilg-message-bounded-glass:has(> .ilg-message-clip > .ilg-message-wallpaper-host)::after {
+        content: none !important;
+    }
+    html.ilg:where(.ilg-bubble-double) body.bubblechat:not(.waifuMode, .no-blur) #chat > .mes.ilg-glass:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"], .ilg-card-renderer:not(.ilg-inline-card), .ilg-content-overlay)).ilg-message-bounded-glass > .ilg-message-clip:has(> .ilg-message-wallpaper-host) {
+        outline: 1px solid var(--ilg-bubble-edge);
+        outline-offset: -1px;
+    }
+    html.ilg:not(.ilg-light) body.bubblechat #chat .ilg-message-sheet {
+        --ilg-bubble-limit: rgba(14, 17, 23, min(.94, calc(var(--ilg-mes-a, .12) * 2)));
+    }
+    html.ilg body.bubblechat #chat .ilg-message-sheet > .ilg-message-wallpaper-plane::after {
+        content: "";
+        position: absolute;
+        inset: 0 calc(var(--ilg-wallpaper-bleed) + var(--ilg-bubble-inset) - 4px);
+        background: linear-gradient(90deg, var(--ilg-bubble-seam-key), transparent 12px,
+            transparent calc(100% - 12px), var(--ilg-bubble-seam-return));
     }
     @media (min-width: 600px) {
         /* Keep the preset's content stacking level, but anchor the unfiltered inner rim to the row. */
@@ -5696,7 +5872,7 @@ html.ilg.ilg-tt-android.ilg-bubble-double.ilg-avline body.bubblechat:not(.waifuM
     will-change: transform;
 }
 
-/* The host still owns editing and focus. Only the controls entering the layout animate. */
+/* Animate the host editor and its controls as they enter the layout. */
 @media (prefers-reduced-motion: no-preference) and (not (forced-colors: active)) {
     html.ilg body:not(.reduced-motion) #chat > .mes:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"])) > .mes_block:has(> .mes_text > textarea.edit_textarea) > .ch_name > .mes_edit_buttons,
     html.ilg body:not(.reduced-motion) #chat > .mes:where(:not(.smallSysMes, [is_system="true"], [data-nvwa-style="author"])) > .mes_block > .mes_text > textarea.edit_textarea {
@@ -6792,4 +6968,131 @@ html.ilg.ilg-tt-mobile.ilg-light body #sheld > :is(#extensionTopBar, #extensionC
     --SmartThemeBodyColor: #1c1e26;
     color: var(--SmartThemeBodyColor);
     background-color: rgba(248, 249, 252, .91);
+}
+
+/* Keep metadata in the native name column, away from swipe and menu controls. */
+html.ilg #chat > .mes > .mes_block > .ch_name > .flex1:has(> .ilg-message-info) {
+    min-width: 0;
+    flex-wrap: wrap;
+    row-gap: 3px;
+}
+html.ilg #chat .ch_name .ilg-message-info {
+    display: flex;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 9px;
+    color: inherit;
+    font: 500 11px/1.45 system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    text-shadow: none;
+}
+html.ilg #chat .ilg-message-info > span { white-space: nowrap; opacity: .8; }
+html.ilg #chat .ilg-message-info > .ilg-floor-number {
+    opacity: .95;
+    padding: 0 6px;
+    border-radius: 6px;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    font-weight: 650;
+}
+html.ilg.ilg-avline:not(.ilg-bubble-double) body.bubblechat #chat > .mes[is_user="true"] .ilg-message-info { justify-content: flex-end; }
+html.ilg #chat > .mes:has(> .mes_block > .ch_name .ilg-floor-number) > .mesAvatarWrapper > .mesIDDisplay,
+html.ilg #chat > .mes:has(> .mes_block > .ch_name .ilg-reply-tokens) > .mesAvatarWrapper > .tokenCounterDisplay { display: none; }
+
+/* Native bulk deletion. Selection stays legible over both glass layers. */
+html.ilg body #chat.ilg-deleting > .mes.selected {
+    isolation: isolate;
+    outline: 3px solid #ff625f !important;
+    outline-offset: -3px;
+    box-shadow: inset 0 0 0 5px rgb(80 5 13 / 55%), inset 0 0 36px rgb(255 65 65 / 22%) !important;
+}
+/* Tint the entire bubble, including the space outside the text panel. */
+html.ilg body #chat.ilg-deleting > .mes.selected > .for_checkbox {
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    z-index: -1;
+    background: rgb(176 8 32 / 58%);
+}
+html.ilg.ilg-light body #chat.ilg-deleting > .mes.selected > .for_checkbox {
+    background: rgb(255 89 100 / 48%);
+}
+html.ilg body #chat.ilg-deleting > .mes > input.del_checkbox {
+    position: absolute;
+    inset: 10px auto auto 10px;
+    z-index: 9;
+    margin: 0;
+    padding: 0;
+    width: 22px;
+    height: 22px;
+    place-content: center;
+    opacity: 1;
+    appearance: none;
+    border-radius: 50%;
+    border: 2px solid white;
+    background: #383c47;
+    box-shadow: 0 1px 5px #0007;
+    cursor: pointer;
+    transform: none;
+    filter: none;
+}
+html.ilg body #chat.ilg-deleting > .mes[is_user="true"] > input.del_checkbox {
+    inset: 10px 10px auto auto;
+}
+html.ilg body #chat.ilg-deleting > .mes > input.del_checkbox:checked { background: #ce2736; }
+html.ilg body #chat.ilg-deleting > .mes > input.del_checkbox::before { content: none; }
+html.ilg body #chat.ilg-deleting > .mes > input.del_checkbox:checked::before {
+    content: '';
+    width: 11px;
+    height: 6px;
+    border: solid white;
+    border-width: 0 0 2px 2px;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    clip-path: none;
+    transform-origin: center;
+    transform: translateY(-1px) rotate(-45deg);
+}
+html.ilg body #chat.ilg-deleting > .mes > .mes_block > .ch_name > .mes_buttons { display: none !important; }
+html.ilg body #form_sheld #dialogue_del_mes:has(> .ilg-delete-summary) {
+    box-sizing: border-box;
+    padding: 10px 12px;
+    border-radius: 20px;
+    border: 1px solid #ffffff38;
+    background: rgb(25 27 36 / 96%);
+    color: #fff;
+    box-shadow: 0 4px 24px #0003;
+}
+html.ilg.ilg-light body #form_sheld #dialogue_del_mes:has(> .ilg-delete-summary) {
+    background: rgb(252 250 250 / 97%);
+    color: #261d22;
+}
+html.ilg .ilg-delete-summary { display: grid; gap: 2px; font: 13px/1.4 system-ui, sans-serif; }
+html.ilg .ilg-delete-summary strong { font-size: 15px; font-variant-numeric: tabular-nums; }
+html.ilg .ilg-delete-summary span { opacity: .8; }
+html.ilg body #dialogue_del_mes:has(> .ilg-delete-summary) > .menu_button {
+    box-sizing: border-box;
+    margin: 8px 4px 0;
+    width: calc(50% - 14px);
+    max-width: 190px;
+    line-height: 32px;
+    min-height: 42px;
+    border: 0;
+    border-radius: 14px;
+    color: inherit;
+    background: #8883;
+    font-weight: 600;
+    text-shadow: none;
+    filter: none;
+}
+html.ilg body #dialogue_del_mes.ilg-delete-ready > #dialogue_del_mes_ok.menu_button {
+    color: white;
+    background: #c72c3d;
 }

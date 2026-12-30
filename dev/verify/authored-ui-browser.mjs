@@ -31,7 +31,7 @@ try {
     await page.addInitScript(() => { window.__resizeErrors = []; window.addEventListener('error', event => { if (/^ResizeObserver loop/.test(event.message)) __resizeErrors.push(event.message); }); });
     await page.goto('http://127.0.0.1:' + server.address().port);
     await page.waitForFunction(() => !!window.__rangeProbe);
-    await page.addStyleTag({ content: fixtures.pluginCSS });
+    if (fixtures.pluginCSS) await page.addStyleTag({ content: fixtures.pluginCSS });
     const result = await page.evaluate(async fixtures => {
         const failures = [], checks = [];
         const check = (ok, label, details) => { checks.push({ label, passed: !!ok }); if (!ok) failures.push({ label, details }); };
@@ -69,7 +69,28 @@ try {
         const ownStyle = plain.contentDocument.createElement('style'); ownStyle.textContent = 'p{text-shadow:2px 2px 1px red}'; plain.contentDocument.head.append(ownStyle); const releaseDeadline = performance.now() + 2000; while (plain.contentDocument.querySelector('[data-ilg-card-clarity]') && performance.now() < releaseDeadline) await wait(20);
         check(!plain.contentDocument.querySelector('[data-ilg-card-clarity]') && getComputedStyle(plain.contentDocument.querySelector('p')).textShadow.includes('255, 0, 0'), 'A frame adding its own style releases the fallback');
 
-        ownStyle.remove(); const restoreDeadline = performance.now() + 2000; while (!plain.contentDocument.querySelector('[data-ilg-card-clarity]') && performance.now() < restoreDeadline) await wait(20);
+        const doc = plain.contentDocument;
+        const widget = doc.createElement('button');
+        doc.body.append(widget);
+        const query = doc.querySelectorAll.bind(doc);
+        let frameScans = 0;
+        doc.querySelectorAll = selector => {
+            if (selector === 'iframe') frameScans++;
+            return query(selector);
+        };
+        for (let i = 0; i < 12; i++) {
+            widget.style.transform = 'translateX(' + i + 'px)';
+            widget.textContent = String(i);
+            await new Promise(requestAnimationFrame);
+        }
+        await wait(60);
+        check(frameScans === 0, 'Widget animation does not rescan the frame tree');
+        delete doc.querySelectorAll;
+        ownStyle.remove();
+        await wait(90);
+        check(!doc.querySelector('[data-ilg-card-clarity]'), 'Inline widget retains styling when the stylesheet disappears');
+        widget.remove();
+        const restoreDeadline = performance.now() + 2000; while (!plain.contentDocument.querySelector('[data-ilg-card-clarity]') && performance.now() < restoreDeadline) await wait(20);
         check(!!plain.contentDocument.querySelector('[data-ilg-card-clarity]'), 'Removing author styles restores only the plain-document fallback');
         const plainDoc = plain.contentDocument; plain.remove(); const detachDeadline = performance.now() + 2000; while (plainDoc.querySelector('[data-ilg-card-clarity]') && performance.now() < detachDeadline) await wait(20);
         check(!plainDoc.querySelector('[data-ilg-card-clarity]'), 'A disconnected frame releases its style and observer');

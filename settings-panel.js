@@ -67,8 +67,6 @@ export function createSettingsPanel({host, content, appearance, typography, vers
   toneGroup.after(walls);
  }
  policy.addEventListener('change',()=>{const value=policy.value==='manual'?(modes.querySelector('input:checked')?.value||'custom'):policy.value;const legacy=document.getElementById('ilg-opt-tone');legacy.value=value==='custom'?'auto':value;legacy.dispatchEvent(new Event('change',{bubbles:true}));sync();});
- const bgRow=opt('chatBackground');
- card('text','背景与可读性',[bgRow,opt('chatVeil'),opt('bubbleBlur'),opt('panelRead'),opt('panelOpacity')],pickHint(bgRow,'ilg-chat-background-hint'));
  const webGroup=card('glass','漾卿 · 弧度',[webPresets]);webGroup?.classList.add('ilg-studio-web-presets');if(webGroup)appearance.append(webGroup);
  const tuning=staging.querySelector('#ilg-fine-tuning');
  if(tuning){const presets=tuning.querySelector('.ilg-presets');if(presets){const g=card('glass','映卿 · 弧度',[presets],'弧度与清透度可以分别调整。');g?.classList.add('ilg-studio-original-presets');presets.previousElementSibling?.classList.contains('ilg-sub')&&presets.previousElementSibling.remove();}tuning.querySelector('.ilg-sub')?.remove();const g=card('glass','',[tuning]);g?.classList.add('ilg-tuning-group');}
@@ -79,6 +77,8 @@ export function createSettingsPanel({host, content, appearance, typography, vers
  card('layout','聊天消息',[bubbleRow,opt('avatar'),opt('orb')],pickHint(bubbleRow,'ilg-bubble-style-hint'));
  card('layout','悬浮小球',[opt('floatBall')]);
  const ballDetails=disclosure('layout','拖动与融合',[opt('ballSnap'),opt('ballFuse')]);
+ card('layout','楼层与回复统计',[opt('floorMode'),opt('showFirstToken'),opt('showOutputTime'),opt('showReplyTokens')],
+  '统计显示在角色名下方。首字按首个 Token 计算，输出从首字算到结束。tk 为回复量，可能含思考内容。缺失时仅对新回复调用酒馆分词器。≈ 表示估算，未记录的项目隐藏。');
  // Folded layout with two optional shortcuts; legacy controls retain saved-look bindings.
  const topChoice=staging.querySelector('#ilg-opt-topStyle');topChoice?.querySelector('legend')?.classList.add('ilg-sr-only');
  const legacyTop=document.createElement('div');legacyTop.hidden=true;[opt('islands'),opt('fold')].filter(Boolean).forEach(n=>legacyTop.append(n));
@@ -86,8 +86,11 @@ export function createSettingsPanel({host, content, appearance, typography, vers
  card('layout','输入框样式',[appearance.querySelector('.ilg-composer-choice'),opt('qrFold')]);
  card('layout','首页',[opt('home'),opt('homeName')]);
  const fontRow=opt('chatFontSize'), nativeText=[opt('firstLineIndent'),opt('justifyText'),fontRow], nativeHint=pickHint(fontRow,'ilg-chat-font-hint');
- pages.get('text').append(typography);
- disclosure('text','酒馆原有排版',nativeText,nativeHint);
+ if(typography) pages.get('text').querySelector('.ilg-studio-section-heading').replaceWith(typography);
+ const bgRow=opt('chatBackground');
+ card('text','背景与可读性',[bgRow,opt('chatVeil'),opt('bubbleBlur'),opt('panelRead'),opt('panelOpacity')],pickHint(bgRow,'ilg-chat-background-hint'));
+ const defaults=disclosure('text','默认排版 · 即时生效',nativeText,nativeHint);
+ if(defaults) typography?.querySelector('[data-type-native]')?.append(defaults);
  const status=['ilg-status','ilg-opt-themeStatus'].map(id=>staging.querySelector('#'+id));
  disclosure('diagnostics',engines.performance||'基础效果与性能',[opt('refract'),opt('refractMes'),opt('engine'),opt('icons'),opt('float'),opt('font')],'优先响应交互，复用玻璃资源；基础效果和回退选项也可在这里调整。');
  card('diagnostics','通知兼容',[opt('unifyToasts')]);
@@ -107,7 +110,7 @@ export function createSettingsPanel({host, content, appearance, typography, vers
 let active=typeof memo.tab==='string'?memo.tab:'glass',opener=null;const scrolls=memo.scrolls&&typeof memo.scrolls==='object'?memo.scrolls:{};
 const saveMemo=()=>{try{sessionStorage.setItem(MEMO,JSON.stringify({tab:active,scrolls}));}catch{}};
  const originalOnly=[...dialog.querySelectorAll('.ilg-studio-original-presets, .ilg-tuning-group')];
- function select(key){if(!pages.has(key))key='glass';if(dialog.open)scrolls[active]=main.scrollTop;active=key;for(const button of nav.children){const selected=button.dataset.studioTab===key;button.setAttribute('aria-selected',String(selected));button.tabIndex=selected?0:-1;}for(const[k,page]of pages)page.hidden=k!==key;meta.firstElementChild.textContent=key==='text'&&typography?'字体工坊 · 应用后生效':'即时生效，自动保存';main.scrollTop=Number(scrolls[key])||0;saveMemo();}
+ function select(key){if(!pages.has(key))key='glass';if(dialog.open)scrolls[active]=main.scrollTop;active=key;if(key==='text')typography?.dispatchEvent(new Event('ilg-type-open'));for(const button of nav.children){const selected=button.dataset.studioTab===key;button.setAttribute('aria-selected',String(selected));button.tabIndex=selected?0:-1;}for(const[k,page]of pages)page.hidden=k!==key;meta.firstElementChild.textContent=key==='text'&&typography?'字体工坊 · 应用后生效':'即时生效，自动保存';main.scrollTop=Number(scrolls[key])||0;saveMemo();}
  // The custom tile previews the last chosen custom wallpaper (or the current one when it isn't a bundled tone wall).
  // Relative url() inside a custom property resolves against settings-panel.css, so pass an absolute URL.
  function wallThumb(){let path=settings.customWallpaper||'';if(!path){const bg=document.getElementById('bg_custom')||document.getElementById('bg1');const m=bg&&/url(["']?(.*?)["']?)/.exec(bg.style.backgroundImage||getComputedStyle(bg).backgroundImage||'');if(m&&!/liquid(%20| )glass/i.test(m[1]))path=m[1];}if(path)dialog.style.setProperty('--s-wall','url('+JSON.stringify(new URL(path,document.baseURI).href)+')');else dialog.style.removeProperty('--s-wall');}
