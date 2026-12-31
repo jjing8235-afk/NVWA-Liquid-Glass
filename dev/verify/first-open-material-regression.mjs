@@ -1,7 +1,23 @@
 import fs from 'node:fs/promises';import vm from 'node:vm';import assert from 'node:assert/strict';
 const source=await fs.readFile(process.env.NVWA_FIRST_OPEN_SOURCE||new URL('../../index.js',import.meta.url),'utf8');
 const trackSource=source.slice(source.indexOf('function nearMessageViewport('),source.indexOf('function untrack(el) {'));
-function initial(top,{hiddenChat=false}={}){const rect={top,bottom:top+100,left:0,right:344,width:344,height:100};const el={classList:{add(){}},getBoundingClientRect:()=>rect,style:{}};const items=new Map();let firstVisible;const context={stableEdit:false,S:{enabled:true},uid:0,items,trackable:()=>true,document:{getElementById:()=>({getBoundingClientRect:()=>({top:0,bottom:hiddenChat?0:500,left:0,right:344,width:344,height:hiddenChat?0:500})})},getComputedStyle:()=>({position:'relative'}),visibleItems:new Set(),flickerCapture:null,isNativePopup:()=>false,ro:{observe(){}},io:{observe(){}},messageRendering:{track(){}},paint(e){firstVisible=items.get(e).visible},el};vm.runInNewContext(trackSource+';track(el,"mes")',context);return firstVisible;}
+// Browser startup can register the floor before the root theme class is applied.
+{
+    const items = new Map();
+    const track = vm.runInNewContext(trackSource + ';track', {
+        items, visibleItems: new Set(), uid: 0, mobilePerformance: true,
+        trackable: () => true, isNativePopup: () => false, ro: { observe() {} },
+        getComputedStyle: () => ({ position: 'static' }), paint() {},
+    });
+    for (const id of ['ilg-floor', 'other-bar']) {
+        const el = { id, style: {}, classList: { add() {} } };
+        track(el, 'bar');
+        assert.equal(items.get(el).kind, 'bar');
+        assert.equal(el.style.position, id === 'ilg-floor' ? undefined : 'relative');
+        assert.equal(!!items.get(el).posFixed, id !== 'ilg-floor');
+    }
+}
+function initial(top,{hiddenChat=false}={}){const rect={top,bottom:top+100,left:0,right:344,width:344,height:100};const el={classList:{add(){}},getBoundingClientRect:()=>rect,style:{}};const items=new Map();let firstVisible;const context={mobilePerformance:false,stableEdit:false,S:{enabled:true},uid:0,items,trackable:()=>true,document:{getElementById:()=>({getBoundingClientRect:()=>({top:0,bottom:hiddenChat?0:500,left:0,right:344,width:344,height:hiddenChat?0:500})})},getComputedStyle:()=>({position:'relative'}),visibleItems:new Set(),flickerCapture:null,isNativePopup:()=>false,ro:{observe(){}},io:{observe(){}},messageRendering:{track(){}},paint(e){firstVisible=items.get(e).visible},el};vm.runInNewContext(trackSource+';track(el,"mes")',context);return firstVisible;}
 assert.equal(initial(20),true,'An onscreen message starts in its visible material');assert.equal(initial(600),true,'Match the 200px observer prewarm margin');assert.equal(initial(800),false,'Distant history remains lazy');assert.equal(initial(20,{hiddenChat:true}),false,'A hidden chat does not rasterise history');
 let begin=source.lastIndexOf('ctx.eventSource.on(ctx.eventTypes.CHAT_CHANGED, () => {'),end=source.indexOf('\n});',begin)+4;assert(begin>0&&end>begin);const handler=source.slice(begin,end);for(const enabled of[true,false]){const calls=[];const c={S:{enabled},ctx:{eventTypes:{CHAT_CHANGED:'chat'},eventSource:{on(_,fn){fn()}}},performance:{now:()=>100},requestAnimationFrame:fn=>fn()};for(const name of['applyRoot','syncInputMaterial','syncHome','scan','applyTone','queueThink','scheduleFloor'])c[name]=()=>calls.push(name);vm.runInNewContext(handler,c);assert(!calls.includes('applyRoot'),'Entering a chat must not repaint the entire interface');assert.equal(calls.includes('scan'),enabled);assert.equal(calls.includes('applyTone'),enabled);}
 const observerStart=source.indexOf('new MutationObserver(muts => {',source.indexOf('let riseQuietUntil'));const observerEnd=source.indexOf('}).observe(chatEl, { childList: true });',observerStart)+'}).observe(chatEl, { childList: true });'.length;const observer=source.slice(observerStart,observerEnd);for(const androidHost of[true,false]){let callback,animated=false;const el={nodeType:1,matches:()=>true,classList:{add(name){if(name==='ilg-rise')animated=true}},addEventListener(){}};const c={S:{enabled:true},androidHost,riseQuietUntil:0,performance:{now:()=>10000},document:{body:{classList:{contains:()=>true}}},MutationObserver:class{constructor(fn){callback=fn}observe(){}},chatEl:{},MES_SEL:'.mes',items:new Map(),trackMessages(){},untrack(){}};vm.runInNewContext(observer,c);callback([{removedNodes:[],addedNodes:[el]}]);assert.equal(animated,!androidHost,'Android avoids transform animation on new filtered messages');}

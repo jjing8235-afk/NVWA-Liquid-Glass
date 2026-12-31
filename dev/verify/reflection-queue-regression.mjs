@@ -8,7 +8,7 @@ const source=fs.readFileSync(new URL('glass-reflections.js',root),'utf8').replac
 const workers=[];class WorkerMock{constructor(){workers.push(this);this.messages=[];}postMessage(m){this.messages.push(m);}terminate(){this.terminated=true;}ready(){this.onmessage?.({data:{type:'ready',ok:true}});}finish(url='data:image/png;base64,fixture'){const m=this.messages.at(-1);this.onmessage?.({data:{type:'result',id:m.id,frame:{url}}});}}
 const previous=globalThis.Worker;globalThis.Worker=WorkerMock;
 const canvases=[],window={devicePixelRatio:2,addEventListener(){},removeEventListener(){}},body={classList:{contains:()=>false}};
-const document={body,addEventListener(){},removeEventListener(){},createElement(tag){assert.equal(tag,'canvas');const canvas={width:0,height:0,getContext(){return{createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData(){}}},toDataURL(){canvases.push([this.width,this.height]);return'data:image/png;base64,fallback';}};return canvas;}};
+const document={body,addEventListener(){},removeEventListener(){},createElement(tag){assert.equal(tag,'canvas');const canvas={width:0,height:0,getContext(){return{createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData(){}}},toDataURL(){canvases.push([this.width,this.height]);return'data:image/png;base64,fallback'+this.width;}};return canvas;}};
 const create=vm.runInNewContext(source+'\ncreateGlassReflections',{reflectionGeometry,reflectionPixel,rasterReflection,createGlassPerformance,document,window,matchMedia:()=>({matches:false,addEventListener(){}}),setTimeout,clearTimeout});
 const element=(overlay=true)=>{const values=new Map(),classes=new Set();return{isConnected:true,matches:()=>overlay,classList:{contains:k=>classes.has(k),add:k=>classes.add(k),toggle:(k,on)=>on?classes.add(k):classes.delete(k),remove:(...keys)=>keys.forEach(k=>classes.delete(k))},style:{getPropertyValue:k=>values.get(k)||'',setProperty:(k,v)=>values.set(k,v),removeProperty:k=>values.delete(k)}}};
 const wait=()=>new Promise(r=>setTimeout(r,35));
@@ -33,5 +33,57 @@ const engine=create();try{
  assert.equal(canvases.length,prior,'Do not rasterize an offscreen cache miss');
  engine.release(cached);
  assert.equal(cached.style.getPropertyValue('--ilg-reflection-map'),'');
+ // The same visible message can change render paths when settings change.
+ let local=false, updates=0;
+ const messages=create({resizeInput:true,stableMessages:()=>local});
+ const row=element(false), effects=[], map='--ilg-reflection-map';
+ row.classList.add('mes');
+ row.animate=frames=>{
+  assert(frames[0][map].includes('data:image/png'));
+  const effect={pause(){this.playState='paused'},cancel(){this.playState='idle'},
+   effect:{setKeyframes(next){assert(next[0][map]);updates++}}};
+  effects.push(effect);
+  return effect;
+ };
+ messages.setEnabled(true);
+ try {
+  local=true;
+  messages.paint(row,300,180,20);
+  assert(row.style.getPropertyValue(map),'Missing animation support uses the original map');
+  window.KeyframeEffect=class {setKeyframes(){}};
+  messages.paint(row,300,180,20);
+  messages.paint(row,300,180,20);
+  assert.equal(effects.length,1);
+  assert.equal(effects[0].playState,'paused');
+  assert.equal(row.style.getPropertyValue(map),'');
+  assert.equal(updates,0);
+  messages.paint(row,300,220,20);
+  assert.equal(updates,1);
+  local=false;
+  messages.paint(row,300,220,20);
+  assert.equal(effects[0].playState,'idle');
+  assert(row.style.getPropertyValue(map));
+  local=true;
+  messages.paint(row,300,220,20);
+  messages.release(row);
+  assert.equal(effects[1].playState,'idle');
+  assert(!row.classList.contains('ilg-reflection'));
+  assert.equal(messages.status().waitingSurfaces,0);
+  const input=element(false);
+  input.id='ilg-composer-input-glass';
+  input.animate=row.animate;
+  messages.paint(input,320,240,22);
+  const original=input.style.getPropertyValue(map);
+  assert(original);
+  assert.equal(effects.length,2);
+  messages.paint(input,350,240,22);
+  assert.equal(effects[2].playState,'paused');
+  assert.equal(input.style.getPropertyValue(map),original);
+  messages.paint(input,320,240,22);
+  assert.equal(effects[2].playState,'idle');
+  assert.equal(input.style.getPropertyValue(map),original);
+  messages.release(input);
+  assert.equal(input.style.getPropertyValue(map),'');
+ } finally { messages.setEnabled(false); }
  console.log(JSON.stringify({passed:true,stableDesktopMessageRim:true,startupWithoutMainRaster:true,deduplication:true,staleSize:true,cacheReuse:true,detachedAndReleased:true,disableLateResult:true,queuedDprFallback:true}));
 }finally{engine.setEnabled(false);globalThis.Worker=previous;}

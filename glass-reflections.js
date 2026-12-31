@@ -24,8 +24,8 @@ function roundedReflection(width,height,radius,dpr=window.devicePixelRatio||1) {
     const url=canvas.toDataURL('image/png');canvas.width=canvas.height=0;
     return rememberReflection(key,url,cw*ch);
 }
-export function createGlassReflections({ stableInput = false } = {}) {
-    const inputMaps = new WeakMap(), pressPositions = new WeakMap();
+export function createGlassReflections({ stableInput = false, resizeInput = false, stableMessages = () => false } = {}) {
+    const reflectionMaps = new WeakMap(), pressPositions = new WeakMap();
     // Static keyframes keep local reflection changes off the style attribute.
     // Retain the last press position through the opacity fade on release.
     function setFrame(frames, el, frame, key) {
@@ -39,14 +39,14 @@ export function createGlassReflections({ stableInput = false } = {}) {
             current.key = key;
         }
     }
-    const supportsFrame = el => stableInput && el.animate && window.KeyframeEffect?.prototype.setKeyframes;
+    const supportsFrame = el => el.animate && window.KeyframeEffect?.prototype.setKeyframes;
     const known = new Set(), motion = matchMedia('(prefers-reduced-motion: reduce)');
     let enabled = false, active = null;
     const reduced = () => motion.matches || document.body.classList.contains('reduced-motion');
     function reset() { active?.el.classList.remove('ilg-reflection-pressed'); active = null; }
     function release(el) {
-        inputMaps.get(el)?.animation.cancel();
-        inputMaps.delete(el);
+        reflectionMaps.get(el)?.animation.cancel();
+        reflectionMaps.delete(el);
         pressPositions.get(el)?.animation.cancel();
         pressPositions.delete(el);
         if (active?.el === el) reset();
@@ -62,9 +62,22 @@ export function createGlassReflections({ stableInput = false } = {}) {
     function apply(el,key,url,visible = true) {
         if(!enabled||!el.isConnected||wanted.get(el)!==key)return;
         const image='url("'+url+'")';
-        if (supportsFrame(el) && (el.id === 'nonQRFormItems' || el.id === 'ilg-composer-input-glass')) {
-            setFrame(inputMaps, el, {'--ilg-reflection-map':image}, key);
-        } else if(el.style.getPropertyValue('--ilg-reflection-map')!==image)el.style.setProperty('--ilg-reflection-map',image);
+        // Keep the original composer map underneath temporary height changes.
+        // Returning to the first size retires the animation without a style write.
+        const input = el.id === 'nonQRFormItems' || el.id === 'ilg-composer-input-glass';
+        const base = input && resizeInput && el.style.getPropertyValue('--ilg-reflection-map');
+        const local = (input && stableInput) || (base && base !== image)
+            || (el.classList.contains('mes') && stableMessages());
+        if (local && supportsFrame(el)) {
+            if (!input && !reflectionMaps.has(el)) el.style.removeProperty('--ilg-reflection-map');
+            setFrame(reflectionMaps, el, {'--ilg-reflection-map':image}, key);
+        } else {
+            if (reflectionMaps.has(el)) {
+                reflectionMaps.get(el).animation.cancel();
+                reflectionMaps.delete(el);
+            }
+            if (el.style.getPropertyValue('--ilg-reflection-map') !== image) el.style.setProperty('--ilg-reflection-map',image);
+        }
         el.classList.toggle('ilg-reflection', visible);
         known.add(el);
     }
@@ -137,7 +150,7 @@ export function createGlassReflections({ stableInput = false } = {}) {
             if (!r.width || !r.height) continue;
             const x = (pointer ? clamp(event.clientX - r.left, 0, r.width) : r.width / 2) + 'px';
             const y = (pointer ? clamp(event.clientY - r.top, 0, r.height) : r.height / 2) + 'px';
-            if (supportsFrame(el)) {
+            if (stableInput && supportsFrame(el)) {
                 setFrame(pressPositions, el, {'--ilg-reflection-x':x, '--ilg-reflection-y':y}, x + ',' + y);
             } else {
                 el.style.setProperty('--ilg-reflection-x', x);

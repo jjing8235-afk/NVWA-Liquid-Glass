@@ -1,6 +1,30 @@
 {
-  "currentVersion": "2.1.2",
-  "currentDisplayVersion": "2.1.2",
+  "currentVersion": "2.1.3",
+  "currentDisplayVersion": "2.1.3",
+  "verification2_1_3": {
+    "version": "2.1.3",
+    "preparedDate": "2026-12-31",
+    "baseCommit": "18d5bc7b9339e5757c891e04f864dcc59511ef27",
+    "candidateCommit": "47f57113dc43215edf2085d492f0e5b20f6437c9",
+    "passed": [
+      "first-open-material",
+      "form-resize",
+      "reflection-queue",
+      "keyboard-lifecycle",
+      "message-info",
+      "popup-boundary",
+      "settings",
+      "tt-input-cache",
+      "resize-batch",
+      "tt-performance",
+      "surface-policy",
+      "reflection-raster",
+      "mobile-performance",
+      "tt-compat"
+    ],
+    "host": "Isolated SillyTavern and Edge, emulated 320 and 390 px, formal extension path. Checked settings, message metrics, floor modes, menu opening and batch delete selection, cancel and confirm.",
+    "limits": "No physical phone, IME or TT device validation."
+  },
   "verification2_1_2": {
     "version": "2.1.2",
     "preparedDate": "2026-12-30",

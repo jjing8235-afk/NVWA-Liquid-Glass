@@ -8,4 +8,31 @@ for(let i=0;i<100;i++)callback([]);assert.equal(writes,0,'ResizeObserver must no
 const flush=()=>{const batch=[...frames.values()];frames.clear();batch.forEach(fn=>fn());};height=150;flush();assert.equal(styles.get('--ilg-form-h'),'150px');assert.equal(writes,1);callback([]);flush();assert.equal(writes,1,'An identical height must not rewrite root styles');
 height=100;callback([]);height=180;callback([]);assert.equal(frames.size,1);flush();assert.equal(styles.get('--ilg-form-h'),'180px');assert.equal(scrollWrites,0,'Manual reading must not be forced to the bottom');
 context.ctx.powerUserSettings.auto_scroll_chat_to_bottom=true;height=200;callback([]);flush();assert.equal(scrollWrites,1,'Host-enabled bottom following still works');
+// Typed lengths must only be scoped on supported Android hosts. The chat,
+// menus and tablet drawers all consume the measured height directly.
+const ruleStyle={}, sheet={sheet:{cssRules:[{}, {style:ruleStyle}]},remove(){this.removed=true}};
+context.CSS={registerProperty(){}};
+context.document.createElement=()=>sheet;
+context.document.head={append(){}};
+context.browserST=true;
+context.androidHost=false;
+const selectStyle=()=>vm.runInNewContext('formHeightStyle()',context);
+assert.equal(selectStyle(),root.style);
+context.androidHost=true;
+context.S.composerLayout='split';
+context.S.refractMes=false;
+assert.equal(selectStyle(),root.style);
+context.S.refractMes=true;
+assert.equal(selectStyle(),ruleStyle);
+assert.match(sheet.textContent,/inherits: false; initial-value: 54px/);
+for(const consumer of ['#chat','#qr--bar','#extensionsMenu','.options-content','.ilg-scrim-bottom','.drawer-content','.fillLeft','.fillRight','.ilg-recent']){
+ assert(sheet.textContent.includes(consumer),consumer);
+}
+context.browserST=false;
+context.ttAndroid=true;
+assert.equal(selectStyle(),ruleStyle);
+assert.match(sheet.textContent,/initial-value: 64px/);
+sheet.sheet.cssRules=[];
+assert.equal(selectStyle(),root.style);
+assert(sheet.removed);
 console.log(JSON.stringify({passed:true,noWritesInObserver:true,notificationsCoalesced:100,latestHeightWins:true,idempotent:true,hostScrollPreferencePreserved:true}));

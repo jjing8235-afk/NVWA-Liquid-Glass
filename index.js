@@ -43,7 +43,7 @@ window.__ilgLoaded = new URL('.', import.meta.url).pathname;
 let studioUI = null;
 let flickerCapture = null, flickerReport = null;
 const MODULE = 'iosLiquidGlass';
-const BUILD_VERSION = '2.1.2';
+const BUILD_VERSION = '2.1.3';
 const MAX_INNER_GLASS_BLUR = 16;
 const ENGINE_NAMES = Object.freeze({performance:'御风性能引擎',refraction:'棱光折射引擎'});
 const NS = 'http://www.w3.org/2000/svg';
@@ -865,6 +865,8 @@ function syncAdaptedPanel(el, it) {
     el.classList.toggle('ilg-preset-glass', panel?.id === 'nvwa-panel');
 }
 function trackable(el) {
+    // The composer grid is a transparent scrollport. A shared sheet behind the input owns the glass.
+    if (root.classList.contains('ilg-tool-panels') && composerGlassSurface(el)) return false;
     const popup = el.closest('dialog, .popup, [role="dialog"]:not(.ilg-recent)');
     return (!popup || !popup.classList.contains('ilg-message-delete-popup') && isNativePopup(popup) && !popupOwnsStyle(popup))
         && !(el.id === 'world_popup' && inDrawer(el));
@@ -872,10 +874,14 @@ function trackable(el) {
 const MES_SEL = '.mes:not(.smallSysMes)';
 
 const root = document.documentElement;
-const composerTools = createComposerTools({root, attachLens: trackTabLens, detachLens: untrack, moveLens: () => lensWallpaper.follow()});
+const composerTools = createComposerTools({root, messageCount: () => SillyTavern.getContext().chat?.length});
 const lightScope = createLightScope(root);
 const webGlass = createLiquidGlassWeb();
-const reflections = createGlassReflections({ stableInput: ttMobile && androidHost });
+const reflections = createGlassReflections({
+    stableInput: ttMobile && androidHost,
+    resizeInput: androidHost && !ttMobile,
+    stableMessages: () => androidHost && browserST && !S.refractMes && S.bubbleStyle === 'double',
+});
 const lighting = createGlassLighting({
     onPoint(point) {
         lightScope.update(point);
@@ -949,7 +955,7 @@ function visibleWallpaper() {
 }
 const lensWallpaper = createIOSWallpaperRefraction({
     background: visibleWallpaper, hostClass: 'ilg-lens-wallpaper-host', planeClass: 'ilg-lens-wallpaper', inheritSourceFilter: true,
-    onReady: () => paintMany(document.querySelectorAll('.ilg-composer-lens-glass.ilg-control-surface, dialog.ilg-adapted[open]'), 'wallpaper-lens'),
+    onReady: () => paintMany(document.querySelectorAll('dialog.ilg-adapted[open]'), 'wallpaper-lens'),
     followingMotion: el => (el.classList.contains('ilg-adapted') ? el : el.parentElement)?.getAnimations().some(a => a.playState === 'running' && !['ilg-popup-in', 'ilg-popup-out'].includes(a.animationName)),
 });
 const messageRimFilters = new WeakMap();
@@ -1105,8 +1111,8 @@ function filterOf(it, w, h, slot = 'filter') {
 // 滤镜只负责折射；两种材质的表面反光统一在 CSS / 融合距离场中绘制，避免重复叠亮。
 const ARC_ONLY = Object.freeze({ specular: 0, sharp: 4, edgeShade: 0, fresnel: 0, caustic: 0 });
 // 统一玻璃表面；折叠顶栏与空输入区保持高透，仅有内容的输入区启用可读层。
-const inputGlass = el => el.matches('#nonQRFormItems, #ilg-composer-input-glass, .ilg-composer-lens-glass');
-const controlSurface = el => el.matches('.ilg-island, #nonQRFormItems, #ilg-floor, .ilg-composer-glass, .ilg-composer-lens-glass');
+const inputGlass = el => el.matches('#nonQRFormItems, #ilg-composer-input-glass');
+const controlSurface = el => el.matches('.ilg-island, #nonQRFormItems, #ilg-floor, .ilg-composer-glass');
 let inputMaterialReadable = false, inputCompositionText = '';
 let inputMaterialFrame = 0;
 // Android IMEs can end composition, replace text and send input in the
@@ -1122,7 +1128,7 @@ function queueInputMaterial(input) {
     });
 }
 const foldedMenuSurface = el => S.fold && el.classList.contains('ilg-island') && el.icons?.some(icon => icon.id === 'ilg-fold-button');
-const controlReadable = el => controlSurface(el) && !el.classList.contains('ilg-composer-lens-glass')
+const controlReadable = el => controlSurface(el)
     && (inputGlass(el) ? inputMaterialReadable : el.id === 'ilg-composer-plus-glass' ? false : S.islands && S.dock);
 function selectInputSlot(it, draft) {
     if (it.draft !== undefined && it.draft !== draft) {
@@ -1510,10 +1516,9 @@ function paint(el, geo) {
     const composer = it.kind === 'panel' && composerGlassSurface(el);
     el.classList.toggle('ilg-composer-liquid', composer);
     const adapted = it.kind === 'clearPanel';
-    const tabLens = el.classList.contains('ilg-composer-lens-glass');
     const wasFollowing = it.followMaterial;
     const mergedTools = composer && root.classList.contains('ilg-tool-panels');
-    it.followMaterial = adapted || tabLens || mergedTools;
+    it.followMaterial = adapted || mergedTools;
     el.classList.toggle('ilg-follow-material', it.followMaterial);
     const cssMode = cssGlassActive();
     el.classList.toggle('ilg-css-surface', cssMode);
@@ -1535,15 +1540,11 @@ function paint(el, geo) {
         it.backdrop.style.removeProperty('--ilg-web-tint');
     }
     const { w, h, r } = geo;
-    // A native backdrop can sample the real tab labels along with the scene.
-    const nativeLens = tabLens && refractAllowed(it);
-    const sampleLens = tabLens && !nativeLens && !cssMode && S.refract && iosWallpaperRequested() && !noBlur;
-    if (!useWeb || !nativeLens) el.classList.toggle('ilg-lens-refracts-labels', nativeLens);
     // The dialog contents keep their native scrolling. On mobile only its static wallpaper can be displaced.
     const samplePopup = adapted && (stablePanel || iosWallpaperRequested()) && !cssMode && !noBlur && S.refract
         && (canRefract() || iosWallpaperRequested()) && Math.max(w, h) <= 1024
         && !largeWebViewMessage({webView: true, kind: 'mes', width: w, height: h, dpr: devicePixelRatio});
-    if ((it.followMaterial || wasFollowing) && !sampleLens && !samplePopup) lensWallpaper.release(el);
+    if ((it.followMaterial || wasFollowing) && !samplePopup) lensWallpaper.release(el);
     if (it.followMaterial && (cssMode || noBlur || useWeb || !S.refract)) {
         it.filter?.remove(); it.filter = null; it.physical = null;
     }
@@ -1558,7 +1559,6 @@ function paint(el, geo) {
         return;
     }
     const blur = sheetRecipe ? sheetRecipe.blur : surfaceBlur(it, el);
-    const lensBlur = nativeLens ? Math.min(blur, .4) : blur;
     // A long double bubble folds its inner blur into the visible sheet, including
     // the native fallback. Keep the classic veil out of both double-bubble paths.
     const boundedReading = boundedGlass && geo.bubbleReading;
@@ -1652,14 +1652,12 @@ function paint(el, geo) {
         webGlass.paint(el, it, { width: w, height: h,
             refract,
             stableInput: composerInput && ttAndroid,
-            backdropBlurLimit: nativeLens ? .4 : undefined,
             backdropBlurFloor: mergedTools ? blur : undefined,
-            onBackdropRefraction: nativeLens ? active => el.classList.toggle('ilg-lens-refracts-labels', active) : null,
-            sourcePlane: sampleLens || samplePopup ? value => {
+            sourcePlane: samplePopup ? value => {
                 const painted = lensWallpaper.paint(el, value);
                 if (painted) {
                     it.renderPath = 'web-wallpaper';
-                    if (samplePopup) lensWallpaper.follow();
+                    lensWallpaper.follow();
                 }
                 return painted;
             } : !stablePanel && iosWallpaperRequested() ? value => iosWallpaper.paint(el, value) : null,
@@ -1714,11 +1712,10 @@ function paint(el, geo) {
         }
         it.renderPath = 'physical';
         if (composerInput && separateInputCore && it.draft) selectDraftHeight(it, w, h);
-        buildPhysical(it, el, w, h, r, lensBlur);
-        if(sampleLens)lensWallpaper.paint(el, `url(#${it.id})`);
+        const physicalId = buildPhysical(it, el, w, h, r, blur) || it.id;
         // TT's original material uses the same two persistent input slots
         // as the Web material, but its SVG references belong to this engine.
-        const value = `url(#${it.id})` + (it.physical?.splitCore ? ` url(#${it.inputCore.id})` : reading);
+        const value = `url(#${physicalId})` + (it.physical?.splitCore ? ` url(#${it.inputCore.id})` : reading);
         if (composerInput && ttAndroid) {
             if (it.physical?.splitCore && !it.spareDraft && !surface.style.getPropertyValue('--ilg-second-filter')) {
                 // Bind both references together so the first wrap only flips a class.
@@ -1732,15 +1729,12 @@ function paint(el, geo) {
                 surface.style.backdropFilter = 'var(--ilg-active-input-filter)';
             }
         } else surface.style.backdropFilter = value;
-        if (isIOS) surface.style.webkitBackdropFilter = `url(#${it.id})` + reading;
+        if (isIOS) surface.style.webkitBackdropFilter = value;
     } else if (!guarded && refractAllowed(it)) {
         it.renderPath = 'legacy';
         buildFilter(it, w, h, r, el);
         const lens = `url(#${it.id})`;
-        const filter = nativeLens
-            ? `${lens} blur(${lensBlur}px) saturate(${S.saturate}) brightness(${S.brightness})`
-            : `${lens} ${tail}`;
-        if(sampleLens)lensWallpaper.paint(el,filter);
+        const filter = `${lens} ${tail}`;
         surface.style.backdropFilter = filter;
         if (isIOS) surface.style.webkitBackdropFilter = filter;
     } else {
@@ -1881,6 +1875,9 @@ function registerSurface(el, kind, visible) {
     return it;
 }
 function positionSurface(el, it) {
+    // The floor can mount before html.ilg applies its absolute positioning.
+    // An inline fallback would keep overriding the centered layout after startup.
+    if (el.id === 'ilg-floor') return;
     el.style.position = 'relative';
     it.posFixed = true;
 }
@@ -1913,14 +1910,6 @@ function observeSurface(el, it) {
         messageRendering.track(el); io.observe(el);
         flickerCapture?.messagePaints('mount', 1);
     }
-}
-function trackTabLens(el) {
-    if (!ttAndroid) return track(el, 'bar');
-    if (items.has(el) || !trackable(el)) return;
-    // The lens already has absolute positioning. Its first ResizeObserver
-    // entry supplies geometry before paint, after the host positions the menu.
-    const it = registerSurface(el, 'bar', false);
-    observeSurface(el, it);
 }
 function track(el, kind) {
     if (items.has(el) || !trackable(el)) return;
@@ -3367,7 +3356,7 @@ document.getElementById('form_sheld').addEventListener('click', e => {
 });
 document.addEventListener('pointerdown', e => {
     if (!root.classList.contains('ilg-qr-open')) return;
-    if ((root.classList.contains('ilg-merged-tools') && document.getElementById('options_button')?.contains(e.target)) || qrBar()?.contains(e.target) || qrToggle.contains(e.target) || e.target.closest?.('.ctx-menu, .list-group')) return;
+    if ((root.classList.contains('ilg-merged-tools') && document.getElementById('options_button')?.contains(e.target)) || e.target.closest?.('#ilg-sheet-tabs') || qrBar()?.contains(e.target) || qrToggle.contains(e.target) || e.target.closest?.('.ctx-menu, .list-group')) return;
     setQrOpen(false);
 }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape') setQrOpen(false); });
@@ -3879,12 +3868,17 @@ let formResizeRaf = 0;
 // A non-inherited length limits wrap/unwrap to the surfaces that use it.
 // Keep the original inherited variable for hosts without typed properties.
 function formHeightStyle() {
-    if (globalThis.__TAURITAVERN_HOST__?.platform !== 'android' || !globalThis.CSS?.registerProperty) return root.style;
+    // With message refraction disabled, keep the original inherited height at
+    // startup. Scoping it there can shift a cropped bubble rim when scrolling.
+    if (!globalThis.CSS?.registerProperty || !(ttAndroid || (browserST && androidHost && S.refractMes))) return root.style;
+    // Start at the merged composer's CSS minimum until the first measured height.
+    const initialHeight = browserST && S.composerLayout !== 'classic' ? 54 : 64;
     const sheet = document.createElement('style');
     sheet.textContent = `
-        @property --ilg-form-h { syntax: "<length>"; inherits: false; initial-value: 64px; }
-        html.ilg.ilg-tt-android :is(#chat, #options .options-content, #extensionsMenu, #qr--bar,
-            .ilg-scrim-bottom, #top-settings-holder > .drawer > .drawer-content, #chat > .ilg-recent) {}`;
+        @property --ilg-form-h { syntax: "<length>"; inherits: false; initial-value: ${initialHeight}px; }
+        html.ilg.ilg-mobile :is(#chat, #options .options-content, #extensionsMenu, #qr--bar,
+            .ilg-scrim-bottom, #top-settings-holder > .drawer > :is(.drawer-content, .fillLeft, .fillRight),
+            #chat > .ilg-recent) {}`;
     document.head.append(sheet);
     const rule = sheet.sheet?.cssRules[1];
     if (!rule?.style) { sheet.remove(); return root.style; }

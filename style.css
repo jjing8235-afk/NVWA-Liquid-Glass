@@ -1300,7 +1300,7 @@ html.ilg body #ilg-qr-toggle:focus-visible { outline: 2px solid #0a84ff; outline
 
 html.ilg.ilg-qrfold body #form_sheld #send_form { position: relative; }
 html.ilg.ilg-qrfold body #form_sheld #qr--bar { display: none; }
-html.ilg.ilg-qrfold.ilg-qr-open body #form_sheld #qr--bar {
+html.ilg.ilg-qrfold:is(.ilg-qr-open,.ilg-qr-preview) body #form_sheld #qr--bar {
     display: flex;
     flex-direction: column;
     flex-wrap: nowrap;
@@ -1402,7 +1402,7 @@ html.ilg:not(.ilg-tool-panels) body #options .options-content > :is(#option_togg
     padding: 9px 4px;
     font-size: 12px;
 }
-html.ilg body #options .options-content > :is(#option_start_new_chat, #option_continue) {
+html.ilg:not(.ilg-tool-panels) body #options .options-content > :is(#option_start_new_chat, #option_continue) {
     border-radius: 999px;
     border: 1px solid rgba(255,255,255,.16);
     background: linear-gradient(150deg,rgba(255,255,255,.065),rgba(255,255,255,.015));
@@ -4895,7 +4895,9 @@ html.ilg.ilg-panel-read.ilg-light { --ilg-panel-rgb: 248, 247, 244; }
 /* 部分 WebView 能识别模糊属性却看不到模糊效果。直接给面板底色，保留控件和文字的原始透明度。 */
 html.ilg.ilg-panel-read body :is(
     #top-settings-holder > .drawer > .drawer-content,
-    #character_popup, #world_popup, #options .options-content, #extensionsMenu,
+    #character_popup, #world_popup,
+    #options .options-content:where(:not(.ilg-tool-panels *)),
+    #extensionsMenu:where(:not(.ilg-tool-panels *)),
     dialog.popup.ilg-glass:not(.ilg-adapted, .ilg-message-delete-popup)
 ):not([data-nvwa-style="author"]) {
     --SmartThemeBlurTintColor: rgba(var(--ilg-panel-rgb), var(--ilg-panel-alpha));
@@ -6146,7 +6148,7 @@ html.ilg.ilg-tool-panels body #options .options-content > .ilg-tray-heading,
 html.ilg.ilg-tool-panels body #extensionsMenu > .ilg-tray-heading,
 html.ilg.ilg-tool-panels.ilg-qrfold body #form_sheld #qr--bar > .ilg-tray-heading { display: none; }
 html.ilg.ilg-tool-panels body :is(#options .options-content, #extensionsMenu),
-html.ilg.ilg-tool-panels.ilg-qrfold.ilg-qr-open body #form_sheld #qr--bar {
+html.ilg.ilg-tool-panels.ilg-qrfold:is(.ilg-qr-open,.ilg-qr-preview) body #form_sheld #qr--bar {
     --ilg-panel-face: linear-gradient(154deg, rgba(51,62,74,.69), rgba(18,24,36,.84) 70%);
     --ilg-tray-ink: #edf4fc;
     --ilg-panel-tile: rgba(220,237,255,.10);
@@ -6182,7 +6184,7 @@ html.ilg.ilg-tool-panels.ilg-qrfold.ilg-qr-open body #form_sheld #qr--bar {
 html.ilg.ilg-tool-panels body :is(#options .options-content, #extensionsMenu)::-webkit-scrollbar,
 html.ilg.ilg-tool-panels.ilg-qrfold body #form_sheld #qr--bar::-webkit-scrollbar { display: none; }
 html.ilg.ilg-light.ilg-tool-panels body :is(#options .options-content, #extensionsMenu),
-html.ilg.ilg-light.ilg-tool-panels.ilg-qrfold.ilg-qr-open body #form_sheld #qr--bar {
+html.ilg.ilg-light.ilg-tool-panels.ilg-qrfold:is(.ilg-qr-open,.ilg-qr-preview) body #form_sheld #qr--bar {
     --ilg-panel-face: linear-gradient(154deg, rgba(251,254,255,.88), rgba(224,237,245,.78) 70%);
     --ilg-tray-ink: #202c3b;
     --ilg-panel-tile: rgba(255,255,255,.42);
@@ -6203,7 +6205,7 @@ html.ilg.ilg-light.ilg-tool-panels.ilg-qrfold.ilg-qr-open body #form_sheld #qr--
     --ilg-tab-lens-contact: rgba(53, 82, 95, .23);
 }
 html.ilg.ilg-tool-panels body :is(#options .options-content, #extensionsMenu).ilg-glass,
-html.ilg.ilg-tool-panels.ilg-qrfold.ilg-qr-open body #form_sheld #qr--bar.ilg-glass {
+html.ilg.ilg-tool-panels.ilg-qrfold:is(.ilg-qr-open,.ilg-qr-preview) body #form_sheld #qr--bar.ilg-glass {
     --ilg-tray-shadow: inset 0 1px 0 var(--ilg-panel-rim), inset 0 -1px 0 var(--ilg-panel-foot), 0 8px 19px -9px var(--ilg-panel-foot), 0 22px 44px -19px var(--ilg-panel-foot);
 }
 html.ilg.ilg-tool-panels body:not(.no-blur) :is(#options .options-content, #extensionsMenu, #form_sheld #qr--bar).ilg-follow-material {
@@ -6213,50 +6215,23 @@ html.ilg.ilg-tool-panels body:not(.no-blur) :is(#options .options-content, #exte
 html.ilg.ilg-light.ilg-tool-panels body:not(.no-blur) :is(#options .options-content, #extensionsMenu, #form_sheld #qr--bar).ilg-follow-material {
     background-color: rgba(var(--ilg-follow-rgb), calc(.57 + var(--ilg-follow-alpha)));
 }
-html.ilg.ilg-tool-panels body #options .options-content > .ilg-composer-tabs,
-html.ilg.ilg-tool-panels body #extensionsMenu > .ilg-composer-tabs,
-html.ilg.ilg-tool-panels body #qr--bar > .ilg-composer-tabs {
-    touch-action: pan-y; user-select: none; -webkit-user-select: none;
-    --ilg-tab-inset: 4px;
-    --ilg-tab-width: calc((100% - 2 * var(--ilg-tab-inset)) / 3);
-    display: flex;
-    flex: 0 0 auto;
+html.ilg.ilg-tool-panels body #options .options-content > .ilg-tab-space,
+html.ilg.ilg-tool-panels body #extensionsMenu > .ilg-tab-space,
+html.ilg.ilg-tool-panels body #qr--bar > .ilg-tab-space {
     grid-column: 1 / -1;
     grid-row: 1;
     order: -1;
     align-self: start;
+    flex: 0 0 auto;
     position: sticky;
     top: 0;
     z-index: 5;
-    gap: 0;
-    padding: var(--ilg-tab-inset);
-    margin: 0 0 5px;
-    border-radius: 999px;
-    background-color: var(--ilg-tab-track);
-    background-image: linear-gradient(175deg, var(--ilg-tab-track-glint), transparent 32%);
-    box-shadow: inset 0 1px 4px var(--ilg-tab-track-contact), inset 0 -1px 0 var(--ilg-tab-track-glint);
-    outline: 1px solid var(--ilg-panel-rule);
-    outline-offset: -1px;
+    height: 62px;
     isolation: isolate;
-    opacity: 1;
-}
-html.ilg.ilg-tool-panels body .ilg-composer-tabs-scrolled::before,
-html.ilg.ilg-tool-panels body .ilg-composer-tabs-scrolled ~ .ilg-quick-search::before {
-    content: ''; position: absolute; z-index: -1; pointer-events: none;
-    inset: -10px -10px -4px; background: var(--ilg-panel-rail);
-}
-html.ilg.ilg-tool-panels body .ilg-composer-tabs-scrolled ~ .ilg-quick-search::before {
-    inset-block-start: -4px; border-bottom: 1px solid var(--ilg-panel-rule);
-}
-/* Filter the rows under the rail on a sibling layer so the lens can still sample the tab labels. */
-html.ilg.ilg-tool-panels body:not(.no-blur) .ilg-composer-tabs-scrolled::before,
-html.ilg.ilg-tool-panels body:not(.no-blur) .ilg-composer-tabs-scrolled ~ .ilg-quick-search::before {
-    -webkit-backdrop-filter: blur(5px);
-    backdrop-filter: blur(5px);
 }
 html.ilg.ilg-tool-panels body .ilg-composer-tabs:has(> [data-pane="tools"][aria-selected="true"]) { --ilg-tab-slot: 1; }
 html.ilg.ilg-tool-panels body .ilg-composer-tabs:has(> [data-pane="quick"][aria-selected="true"]) { --ilg-tab-slot: 2; }
-/* A native backdrop captures the glyphs only where the moving glass covers them. */
+/* The selection highlight follows the gesture independently of the labels. */
 html.ilg.ilg-tool-panels body .ilg-composer-tabs > .ilg-composer-tab-lens {
     position: absolute;
     z-index: 0;
@@ -6267,9 +6242,6 @@ html.ilg.ilg-tool-panels body .ilg-composer-tabs > .ilg-composer-tab-lens {
     border-radius: inherit;
     box-shadow: inset 0 1px 0 var(--ilg-tab-lens-glint), 0 3px 9px -2px var(--ilg-tab-lens-contact);
     pointer-events: none;
-}
-html.ilg.ilg-tool-panels body .ilg-composer-tabs > .ilg-composer-tab-lens:has(> .ilg-lens-refracts-labels) {
-    z-index: 1;
 }
 html.ilg.ilg-tool-panels body .ilg-composer-tab-lens::after {
     content: '';
@@ -6293,26 +6265,17 @@ html.ilg.ilg-tool-panels body .ilg-composer-tab-lens::after {
         mask-composite: exclude;
     }
 }
-html.ilg.ilg-tool-panels body .ilg-composer-lens-glass {
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    overflow: hidden;
-    pointer-events: none;
-    background-color: rgba(var(--ilg-follow-rgb, 18, 26, 38), calc(.14 + var(--ilg-follow-alpha, .06)));
-    background-image:
-        radial-gradient(76% 65% at 25% 0%, var(--ilg-tab-lens-glint), transparent 90%),
-        radial-gradient(74% 37% at 78% 110%, var(--ilg-tab-lens-fold), transparent 92%);
-}
-html.ilg.ilg-tool-panels body.no-blur .ilg-composer-lens-glass { background-color: var(--ilg-panel-tile); }
-/* The wallpaper sampler is the compatible lens when native backdrop displacement is unavailable. */
-html.ilg.ilg-tool-panels body .ilg-composer-lens-glass > .ilg-lens-wallpaper {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    border-radius: inherit;
-    opacity: .76;
-    mask-image: linear-gradient(90deg,#000,rgba(0,0,0,.55) 13%,rgba(0,0,0,.18) 31%,rgba(0,0,0,.18) 69%,rgba(0,0,0,.55) 87%,#000);
+@media (prefers-reduced-motion: no-preference) {
+    html.ilg.ilg-tool-panels body:not(.reduced-motion) .ilg-composer-tab-lens::after {
+        background-repeat: no-repeat;
+        transition: background-position 135ms ease-out;
+    }
+    html.ilg.ilg-tool-panels body:not(.reduced-motion) .ilg-composer-tab-lens[data-ilg-lean="right"]::after {
+        background-position: 8px 0, -5px 0;
+    }
+    html.ilg.ilg-tool-panels body:not(.reduced-motion) .ilg-composer-tab-lens[data-ilg-lean="left"]::after {
+        background-position: -8px 0, 5px 0;
+    }
 }
 html.ilg.ilg-tool-panels body .ilg-composer-tabs [aria-selected="true"] {cursor: grab;}
 html.ilg.ilg-tool-panels body .ilg-composer-tabs.ilg-tab-drag > button {cursor: grabbing;}
@@ -6352,7 +6315,6 @@ html.ilg.ilg-tool-panels body .ilg-composer-tabs > button::before {
 }
 html.ilg.ilg-tool-panels body .ilg-composer-tabs > button[aria-selected="true"],
 html.ilg.ilg-tool-panels body .ilg-composer-tabs > button.ilg-tab-preview { font-weight: 730; color: var(--ilg-panel-accent); }
-html.ilg.ilg-tool-panels body .ilg-tab-drag > button[aria-selected="true"]:not(.ilg-tab-preview) { font-weight: 650; }
 @media (hover: hover) {
     html.ilg.ilg-tool-panels body .ilg-composer-tabs:not(.ilg-tab-drag) > button:not(:disabled):hover {
         background-color: var(--ilg-panel-tile);
@@ -6375,6 +6337,7 @@ html.ilg.ilg-tool-panels body.reduced-motion .ilg-composer-tab-lens { transform:
     html.ilg.ilg-tool-panels body .ilg-composer-tabs > .ilg-composer-tab-lens { display: none; }
     html.ilg.ilg-tool-panels body .ilg-composer-tabs > button[aria-selected="true"] { border-color: Highlight; color: Highlight; }
 }
+@media (forced-colors: active) {
 html.ilg.ilg-tool-panels body #options .options-content {
     grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 5px 7px;
@@ -6439,9 +6402,10 @@ html.ilg.ilg-tool-panels body #options .options-content > #option_continue {
     box-shadow: inset 0 1px 0 var(--ilg-panel-rim), 0 3px 8px -4px var(--ilg-tab-lens-contact);
 }
 html.ilg.ilg-tool-panels body #options .options-content > #option_continue > i {color: inherit;}
+}
 /* One vertical scrollport. The host's .flex-container otherwise wraps tall
    groups into a second, clipped column beside the tab rail. */
-html.ilg.ilg-tool-panels.ilg-qrfold.ilg-qr-open body #form_sheld #qr--bar {
+html.ilg.ilg-tool-panels.ilg-qrfold:is(.ilg-qr-open,.ilg-qr-preview) body #form_sheld #qr--bar {
     justify-content: flex-start;
     gap: 7px;
     bottom: calc(100% + 6px);
@@ -6449,7 +6413,7 @@ html.ilg.ilg-tool-panels.ilg-qrfold.ilg-qr-open body #form_sheld #qr--bar {
     transition-property: opacity;
 }
 html.ilg.ilg-tool-panels.ilg-qrfold body #form_sheld #qr--bar > :not(.ilg-tray-heading) { flex-shrink: 0; }
-html.ilg.ilg-tool-panels.ilg-qrfold body #form_sheld #qr--bar > .ilg-composer-tabs { align-self: stretch; margin: 0; order: -3; }
+html.ilg.ilg-tool-panels.ilg-qrfold body #form_sheld #qr--bar > .ilg-tab-space { align-self: stretch; margin: 0; order: -3; }
 html.ilg.ilg-tool-panels.ilg-qrfold body #form_sheld #qr--bar > #qr--popoutTrigger { position: static; align-self: flex-end; margin: 0; }
 html.ilg.ilg-tool-panels.ilg-qrfold body #form_sheld #qr--bar.ilg-quick-many {
     height: var(--ilg-merged-tray-height);
@@ -6524,7 +6488,7 @@ html.ilg.ilg-tool-panels .ilg-quick-empty { padding: 28px 10px; text-align: cent
 html.ilg.ilg-tool-panels .ilg-quick-many .ilg-quick-empty { margin-block: auto; }
 /* In a very short landscape keyboard viewport, keep room for at least one action. */
 @media (max-height: 310px) {
-    html.ilg.ilg-tool-panels.ilg-qrfold body #form_sheld #qr--bar.ilg-quick-many > .ilg-composer-tabs { position: relative; }
+    html.ilg.ilg-tool-panels.ilg-qrfold body #form_sheld #qr--bar.ilg-quick-many > .ilg-tab-space { position: relative; }
     html.ilg.ilg-tool-panels.ilg-qrfold body #form_sheld #qr--bar.ilg-quick-many > .ilg-quick-search { top: 0; }
     html.ilg.ilg-tool-panels.ilg-qrfold body #form_sheld #qr--bar.ilg-quick-many { scroll-padding-block-start: 48px; }
 }
@@ -6544,6 +6508,16 @@ html.ilg.ilg-merged-tools body #form_sheld #nonQRFormItems {
     border-radius: 28px;
 }
 html.ilg.ilg-merged-tools body #form_sheld #nonQRFormItems > :is(#leftSendForm,#send_textarea,#rightSendForm) { position:relative;z-index:1; }
+/* Keep the mobile composer foreground on stable layers. Otherwise, when the
+   plus rotation ends, Chromium can merge the text and send controls into the
+   rotating icon's old layer and leave the glass empty for a frame. */
+html.ilg.ilg-mobile.ilg-tool-panels body #nonQRFormItems > :is(#send_textarea,#rightSendForm) {
+    will-change: opacity;
+}
+html.ilg.ilg-mobile.ilg-merged-tools body #nonQRFormItems #options_button,
+html.ilg.ilg-mobile.ilg-merged-tools body #nonQRFormItems #options_button::before {
+    will-change: transform;
+}
 html.ilg.ilg-merged-tools body #form_sheld #nonQRFormItems #leftSendForm { grid-column:1;grid-row:1;flex:0 0 auto;min-width:44px;width:auto;margin:0 0 0 6px;align-self:flex-end;padding:0 0 5px; }
 html.ilg.ilg-merged-tools body #form_sheld #nonQRFormItems #leftSendForm > #options_button {
     display:flex;align-items:center;justify-content:center;
@@ -6593,7 +6567,7 @@ html.ilg.ilg-composer-split body.noShadows #form_sheld #nonQRFormItems > .ilg-co
 html.ilg.ilg-composer-split body.no-blur #form_sheld #nonQRFormItems > :is(#ilg-composer-input-glass,#ilg-composer-plus-glass) { background:rgba(18,26,38,.86); }
 html.ilg.ilg-composer-split.ilg-light body.no-blur #form_sheld #nonQRFormItems > .ilg-composer-glass { background:rgba(250,249,246,.90); }
 html.ilg.ilg-tool-panels body .ilg-composer-tabs > button:disabled { opacity:.38;cursor:default; }
-html.ilg.ilg-tool-panels.ilg-qr-open body #form_sheld #qr--bar { left:0;transform:none;max-width:min(100%, calc(100vw - 24px)); }
+html.ilg.ilg-tool-panels:is(.ilg-qr-open,.ilg-qr-preview) body #form_sheld #qr--bar { left:0;transform:none;max-width:min(100%, calc(100vw - 24px)); }
 html.ilg body :is(#options .options-content,#extensionsMenu),
 html.ilg.ilg-qrfold body #form_sheld #qr--bar { --ilg-tray-shadow:inset 0 1px 1px rgba(255,255,255,.30),inset 0 -1px 1px rgba(255,255,255,.08),0 14px 30px -16px rgba(0,7,18,.5); }
 /* Unknown or authored plugin widgets own a full row; only plain launchers receive layout. */
@@ -6851,6 +6825,8 @@ html.ilg body #loader.splash-screen.ilg-startup #load-spinner { transition: none
     html.ilg.ilg-float body:not(.movingUI):not(.waifuMode) {
         --sheldWidth: 100dvw;
         --ilg-tablet-top: calc(var(--topBarBlockSize) + var(--ilg-gap) * 2);
+    }
+    html.ilg.ilg-float body:not(.movingUI):not(.waifuMode) #top-settings-holder > .drawer > :is(.drawer-content, .fillLeft, .fillRight) {
         --ilg-tablet-room: max(140px, calc(100dvh - var(--ilg-tablet-top) - var(--ilg-form-h) - var(--ilg-gap) * 3 - var(--ilg-kb, 0px)));
     }
     html.ilg.ilg-float body:not(.movingUI):not(.waifuMode) #top-settings-holder > .drawer > .drawer-content {
@@ -7095,4 +7071,503 @@ html.ilg body #dialogue_del_mes:has(> .ilg-delete-summary) > .menu_button {
 html.ilg body #dialogue_del_mes.ilg-delete-ready > #dialogue_del_mes_ok.menu_button {
     color: white;
     background: #c72c3d;
+}
+
+/* 流璃 · Native menus are transparent viewports over one glass surface.
+   The two Popper menus sit in body, while Quick Reply belongs to the form. */
+html.ilg.ilg-tool-panels {
+    --ilg-sheet-ink: #f8f9fd;
+    --ilg-sheet-rule: #ffffff26;
+    --ilg-sheet-tint: rgba(14,16,23,.61);
+    --ilg-sheet-base: #1b1e26;
+    --ilg-sheet-lens: linear-gradient(149deg,#ffffff30,#ffffff12 65%,#ffffff23);
+    --ilg-sheet-press: #ffffff14;
+    --ilg-sheet-shine: #ffffff82;
+    --ilg-sheet-shadow: #02040a55;
+    --ilg-sheet-fade: #ffffff0a;
+    --ilg-sheet-gutter: clamp(11px,3.8vw,22px);
+}
+html.ilg.ilg-tool-panels.ilg-light {
+    --ilg-sheet-ink: #18191e;
+    --ilg-sheet-rule: #29253626;
+    --ilg-sheet-tint: rgba(248,249,251,.60);
+    --ilg-sheet-base: #f5f5f9;
+    --ilg-sheet-lens: linear-gradient(145deg,#fffffff5,#ffffff5c 72%,#ffffffbc);
+    --ilg-sheet-press: #ffffff66;
+    --ilg-sheet-shine: #fffffff0;
+    --ilg-sheet-shadow: #241a332e;
+    --ilg-sheet-fade: #ffffff30;
+}
+html.ilg.ilg-sheet-open body #send_form { position: relative; }
+html.ilg.ilg-sheet-open body #ilg-sheet {
+    display: block;
+    position:absolute;
+    z-index: 0;
+    pointer-events: none;
+    top: var(--ilg-sheet-local-y);
+    left: var(--ilg-sheet-local-x);
+    width: var(--ilg-sheet-w);
+    height: calc(var(--ilg-sheet-h) + var(--ilg-sheet-input));
+    border-radius: 31px 31px 28px 28px;
+    --ilg-rim-edge:#e9eeff2b;
+    --ilg-rim-shade:#0c071f65;
+    --ilg-rim-glow:#dbeaff36;
+    --ilg-rim-bounce:#ffe4ce26;
+    background:
+        radial-gradient(ellipse 74px 18px at 90% 100%,var(--ilg-rim-bounce),transparent),
+        radial-gradient(ellipse 14px 67px at 0 98%,#c0dbff17,transparent),
+        radial-gradient(ellipse 85% 52% at 2% -8%,#fff2,transparent 73%),
+        radial-gradient(ellipse 62% 65% at 110% 106%,#ffffff0f,transparent 89%),
+        linear-gradient(153deg,var(--ilg-sheet-fade),transparent 54%),
+        var(--ilg-sheet-base);
+    box-shadow: inset 0 0 0 .8px var(--ilg-rim-edge),
+        inset 0 0 2px 2px #ffffff10, inset 0 0 7px 1.8px var(--ilg-rim-shade),
+        inset 0 0 15px #eeeaff16,
+        0 2px 5px -1px #08061c26, 0 14px 40px -9px var(--ilg-sheet-shadow);
+}
+html.ilg.ilg-sheet-open.ilg-light body #ilg-sheet {
+    --ilg-rim-edge:#ffffffd9;
+    --ilg-rim-shade:#3f36543a;
+    --ilg-rim-glow:#fffffff5;
+    --ilg-rim-bounce:#fffcf7d9;
+}
+html.ilg.ilg-sheet-open body #ilg-sheet.ilg-sheet-wide {
+    height:var(--ilg-sheet-h);
+    border-radius:30px;
+}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+    html.ilg.ilg-sheet-open body:not(.no-blur) #ilg-sheet {
+        background-color:var(--ilg-sheet-tint);
+        backdrop-filter:blur(18px) saturate(1.28);
+        -webkit-backdrop-filter:blur(18px) saturate(1.28);
+    }
+}
+/* The existing pull animation moves this top edge. Side and bottom reflections stay on the sheet. */
+html.ilg.ilg-sheet-open body #ilg-sheet > span {
+    position:absolute;
+    inset:0 0 auto;
+    height:76px;
+    border-radius:inherit;
+    border-bottom-left-radius:0;
+    border-bottom-right-radius:0;
+    box-shadow:inset 0 1px 1px #ffffff30;
+    background:
+        radial-gradient(ellipse 85px 21px at 27px 0,var(--ilg-rim-glow),transparent),
+        radial-gradient(ellipse 15px 42px at 100% 23px,var(--ilg-rim-bounce),transparent),
+        linear-gradient(180deg,#ffffff15,transparent 12px);
+    -webkit-mask:linear-gradient(#000 42%,transparent);
+    mask:linear-gradient(#000 42%,transparent);
+}
+/* Inner reflection tapers away before the arc meets either straight edge. */
+html.ilg.ilg-sheet-open body #ilg-sheet > span::after {
+    content:'';
+    position:absolute;
+    inset:0 auto auto 0;
+    width:32px;
+    height:32px;
+    background:radial-gradient(circle at 31px 31px,transparent 24px,#b8ddff40 27px,#f6fbffc2 28.5px,transparent 30px);
+    -webkit-mask:radial-gradient(circle at 13px 9px,#000 3px,transparent 20px);
+    mask:radial-gradient(circle at 13px 9px,#000 3px,transparent 20px);
+}
+html.ilg.ilg-sheet-open body #ilg-sheet > span::before,
+html.ilg.ilg-sheet-open body #ilg-sheet::before {
+    content:'';
+    position:absolute;
+    inset:0;
+    padding:1.8px;
+    border-radius:inherit;
+    -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+    mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+    -webkit-mask-composite:xor;
+    mask-composite:exclude;
+}
+html.ilg.ilg-sheet-open body #ilg-sheet > span::before {
+    background:
+        radial-gradient(circle at 15px 5px,#fff 3px,#e9f6ffce 10px,#b2d8ff4a 19px,transparent 36px),
+        radial-gradient(ellipse 115px 2.7px at 49px 0,#fff,transparent),
+        radial-gradient(ellipse 18px 34px at right 4px top 23px,#fff8ecc4,#ffe7d630 60%,transparent),
+        linear-gradient(180deg,#ffffff58,transparent 1.4px);
+}
+html.ilg.ilg-sheet-open body #ilg-sheet::before {
+    background:
+        radial-gradient(ellipse 22px 30px at right 12px bottom 8px,#fff8edd6,#ffdfc551 57%,transparent),
+        radial-gradient(ellipse 135px 2px at 84% 100%,#ffe7d5b5,transparent),
+        radial-gradient(ellipse 17px 32px at 4px calc(100% - 14px),#cce5ff7d,transparent),
+        linear-gradient(0deg,#ffffff66,transparent 1.6px),
+        linear-gradient(90deg,#b6daff21,transparent 1.2px calc(100% - 1.2px),#ffe0df1c);
+}
+
+html.ilg.ilg-sheet-open body #ilg-sheet:not(.ilg-sheet-wide)::after {
+    content:'';
+    position:absolute;
+    top:var(--ilg-sheet-h);
+    inset-inline:15px;
+    height:1px;
+    background:linear-gradient(90deg,transparent,var(--ilg-sheet-rule) 8% 92%,transparent);
+}
+html.ilg.ilg-sheet-open body #form_sheld #ilg-sheet:not(.ilg-sheet-wide) ~ #nonQRFormItems {
+    background: transparent !important;
+    box-shadow: none !important;
+    border-color:transparent !important;
+    -webkit-backdrop-filter:none !important;
+    backdrop-filter:none !important;
+}
+html.ilg.ilg-sheet-open body #form_sheld #ilg-sheet:not(.ilg-sheet-wide) ~ #nonQRFormItems > .ilg-composer-glass { opacity:0; }
+html.ilg.ilg-sheet-open body #form_sheld #ilg-sheet:not(.ilg-sheet-wide) ~ #nonQRFormItems::before,
+html.ilg.ilg-sheet-open body #form_sheld #ilg-sheet:not(.ilg-sheet-wide) ~ #nonQRFormItems::after { visibility:hidden; }
+html.ilg.ilg-sheet-open.ilg-merged-tools body #form_sheld #nonQRFormItems #options_button[aria-expanded=true]::before { rotate:45deg; }
+html.ilg.ilg-sheet-open body #form_sheld #nonQRFormItems #leftSendForm > #options_button[aria-expanded=true] {
+    --ilg-chrome-ink:var(--ilg-sheet-ink);color:var(--ilg-sheet-ink);background:transparent;box-shadow:none;
+}
+
+html.ilg.ilg-sheet-open body > :is(#ilg-ball,#ilg-ball-glass,#ilg-ball-glass-shade) { display:none !important; }
+html.ilg.ilg-tool-panels body #options,
+html.ilg.ilg-tool-panels body :is(#options .options-content,#extensionsMenu),
+html.ilg.ilg-tool-panels.ilg-qrfold:is(.ilg-qr-open,.ilg-qr-preview) body #form_sheld #qr--bar {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    --ilg-tray-shadow:none;
+}
+html.ilg.ilg-sheet-open body :is(#options,#extensionsMenu) {
+    position:fixed !important;
+    /* Place the menus just above #sheld (30), below plugin popups. */
+    z-index:31;
+    inset: var(--ilg-sheet-y) auto auto var(--ilg-sheet-x) !important;
+    transform:none !important;
+    margin:0 !important;
+    width:var(--ilg-sheet-w) !important;
+    max-width:none !important;
+}
+html.ilg.ilg-tool-panels.ilg-qrfold:is(.ilg-qr-open,.ilg-qr-preview) body #form_sheld #qr--bar {
+    inset:var(--ilg-sheet-local-y) auto auto var(--ilg-sheet-local-x);
+    transform:none;
+}
+html.ilg.ilg-tool-panels body :is(#options .options-content,#extensionsMenu),
+html.ilg.ilg-tool-panels.ilg-qrfold:is(.ilg-qr-open,.ilg-qr-preview) body #form_sheld #qr--bar {
+    --ilg-tray-ink:var(--ilg-sheet-ink);
+    --ilg-tray-danger:#ffb4ab;
+    --ilg-panel-accent:var(--ilg-sheet-ink);
+    --ilg-panel-rule:var(--ilg-sheet-rule);
+    --ilg-panel-rail:var(--ilg-sheet-base);
+    --ilg-panel-tile:var(--ilg-sheet-press);
+    --ilg-tab-lens-crown:var(--ilg-sheet-shine);
+    --ilg-tab-lens-heel:#ffffff40;
+    --ilg-tab-lens-contact:var(--ilg-sheet-shadow);
+    --ilg-tab-lens-fold:#ffffff14;
+    --ilg-tab-lens-glint:#ffffff28;
+    gap:0 6px;
+    margin:0;
+    padding:0 var(--ilg-sheet-gutter) 8px;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    align-content:start;
+    border-radius:31px 31px 0 0;
+    width:var(--ilg-sheet-w);
+    max-width:none;
+    height:var(--ilg-sheet-h) !important;
+    max-height:var(--ilg-sheet-h);
+    color:var(--ilg-sheet-ink);
+    scroll-padding-block-start:72px;
+    transform-origin: bottom;
+}
+html.ilg.ilg-tool-panels body #options .options-content > hr {display:none;}
+html.ilg.ilg-tool-panels body #options .options-content > a,
+html.ilg.ilg-tool-panels body #extensionsMenu .ilg-tool-row,
+html.ilg.ilg-tool-panels.ilg-qrfold:is(.ilg-qr-open,.ilg-qr-preview) body #form_sheld #qr--bar .qr--button:where(:not(#catgod-oracle-qrbar *,[data-nvwa-style="author"],[data-nvwa-style="author"] *)) {
+    position:relative;
+    box-sizing:border-box;
+    grid-column:span 1;
+    justify-content:flex-start;
+    align-items:center;
+    flex-flow:row nowrap;
+    text-align:start;
+    gap:10px;
+    padding:7px 12px;
+    min-height:49px;
+    font-size:14px;
+    line-height:1.4;
+    font-weight:500;
+    color:var(--ilg-sheet-ink);
+    text-shadow:none;
+    background:transparent;
+    border:0;
+    border-radius:15px;
+    box-shadow:none;
+    touch-action:pan-y pinch-zoom;
+    user-select:none;
+    -webkit-user-select:none;
+    transition:none;
+    -webkit-tap-highlight-color:transparent;
+}
+html.ilg.ilg-tool-panels body #options .options-content > a#option_delete_mes {grid-column:span 1;color:var(--ilg-tray-danger);}
+html.ilg.ilg-tool-panels body #options .options-content > a > i,
+html.ilg.ilg-tool-panels body #extensionsMenu .ilg-tool-row > :is(i,.extensionsMenuExtensionButton) {
+    display:flex;align-items:center;justify-content:center;
+    color:inherit;opacity:.86;
+    background:none;
+    width:21px;height:21px;min-width:21px;
+    flex:0 0 21px;filter:none;
+}
+html.ilg.ilg-icons.ilg-tool-panels body #options .options-content > a[id] > i::before {
+    width:20px;height:20px;flex:none;
+}
+html.ilg.ilg-tool-panels body #options .options-content > a { min-height:44px; }
+html.ilg.ilg-tool-panels body #options .options-content > a#option_select_chat {
+    grid-column:1/-1;
+    order:0;
+    display:flex;
+    padding:8px 12px;
+    font-size:17px;
+    font-weight:650;
+    min-height:52px;
+    margin:2px 0 4px;
+}
+html.ilg.ilg-tool-panels body #options .options-content > a#option_select_chat > i { opacity:1; }
+html.ilg.ilg-tool-panels body #options .options-content > a#option_select_chat[data-ilg-count]::before {
+    content:attr(data-ilg-count);
+    order:2;
+    margin-inline-start:auto;
+    font-weight:400;
+    font-size:12px;
+    opacity:.7;
+    text-align:end;
+}
+html.ilg.ilg-tool-panels body #options .options-content > a#option_select_chat::after {
+    content:"";
+    width:7px;height:7px;
+    border:solid currentColor;border-width:1.5px 1.5px 0 0;
+    transform:rotate(45deg);
+    order:3;
+    flex:none;
+    opacity:.62;
+    margin:0 4px 0 0;
+}
+html.ilg.ilg-tool-panels body #options .options-content > a#option_select_chat > span[data-i18n]::after {
+    content:"";position:absolute;inset:auto 10px 0;height:1px;background:linear-gradient(90deg,transparent,var(--ilg-sheet-rule) 8% 92%,transparent);
+}
+html.ilg.ilg-tool-panels body #options .options-content > a:not(#option_select_chat) { order:1; }
+html.ilg.ilg-tool-panels body #options .options-content > a#option_continue {
+    grid-column:1/-1;
+    order:2;
+    flex-direction: row-reverse;
+    justify-content:space-between;
+    font-size:17px;
+    font-weight:650;
+    padding:8px 9px 4px 12px;
+    min-height:48px;
+    margin-top:4px;
+}
+html.ilg.ilg-tool-panels body #options .options-content > a#option_continue::before {
+    content:"";position:absolute;inset:0 10px auto;height:1px;background:linear-gradient(90deg,transparent,var(--ilg-sheet-rule) 8% 92%,transparent);
+}
+html.ilg.ilg-tool-panels body #options .options-content > a#option_continue > i {
+    border-radius:50%;
+    width:36px;height:36px;flex:0 0 36px;
+    opacity:1;background:#121317;color:white;
+    box-shadow:inset 0 1px 1px #ffffff80,inset 0 0 0 1px #ffffff35,0 3px 6px #0002;
+}
+html.ilg.ilg-tool-panels body #options .options-content > a#option_continue > i::before {
+    content:'' !important;display:block;width:19px;height:19px;
+    background:currentColor;mask:var(--ilg-ui-arrow) center/contain no-repeat;
+}
+html.ilg.ilg-tool-panels body #options .options-content > a#option_start_new_chat > i::before {
+    content:'' !important;display:block; width:17px;height:17px;
+    background:linear-gradient(currentColor,currentColor) center/1.7px 100% no-repeat,linear-gradient(currentColor,currentColor) center/100% 1.7px no-repeat;
+    mask:none;
+}
+html.ilg.ilg-tool-panels body > #ilg-sheet-tabs[hidden] {display:none;}
+html.ilg.ilg-sheet-open body > #ilg-sheet-tabs {
+    --ilg-tab-width:calc(100% / 3);
+    --ilg-tab-lens-crown:var(--ilg-sheet-shine);
+    --ilg-tab-lens-heel:#ffffff40;
+    --ilg-tab-lens-fold:#ffffff14;
+    --ilg-tab-lens-glint:#ffffff28;
+    --ilg-panel-tile:var(--ilg-sheet-press);
+    --ilg-tray-accent:var(--ilg-sheet-ink);
+    display:flex;
+    position:fixed;
+    z-index:32;
+    top:var(--ilg-sheet-y);
+    left:calc(var(--ilg-sheet-x) + var(--ilg-sheet-gutter));
+    width:calc(var(--ilg-sheet-w) - 2 * var(--ilg-sheet-gutter));
+    height:62px;
+    padding:18px 0 0;
+    box-sizing:border-box;
+    border-radius:999px;
+    font-family:var(--ilg-ui-font,inherit);
+    user-select:none;
+    -webkit-user-select:none;
+    -webkit-tap-highlight-color:transparent;
+    touch-action:pan-y;
+    will-change:transform;
+}
+@media (max-height:520px) {
+    html.ilg.ilg-sheet-open body > #ilg-sheet-tabs {
+        top:calc(var(--ilg-sheet-y) - var(--ilg-tab-scroll,0px));
+        clip-path:inset(var(--ilg-tab-scroll,0px) 0 0);
+    }
+}
+html.ilg.ilg-tool-panels body .ilg-composer-tabs > .ilg-sheet-grip {
+    position:absolute;inset:0 0 auto;height:20px;cursor:grab;
+    touch-action:none;
+    display:grid;place-items:center;
+}
+html.ilg.ilg-tool-panels body .ilg-sheet-grip::before {
+    content:'';width:34px;height:3.5px;border-radius:3px;
+    background:var(--ilg-sheet-ink);opacity:.23;
+}
+html.ilg.ilg-tool-panels body .ilg-composer-tabs > .ilg-composer-tab-lens {
+    inset-block:22px 4px;inset-inline-start:calc(5px + var(--ilg-tab-slot,0)*var(--ilg-tab-width));
+    inline-size:calc(var(--ilg-tab-width) - 10px);
+    background:var(--ilg-sheet-lens);
+    box-shadow: inset 0 1px 1px var(--ilg-sheet-shine), inset 0 -1px 1px #ffffff24,0 2px 6px -3px var(--ilg-sheet-shadow);
+}
+html.ilg.ilg-tool-panels body .ilg-composer-tabs > button { color:var(--ilg-sheet-ink);font-size:14px;opacity:.7;font-weight:500; }
+html.ilg.ilg-tool-panels body .ilg-composer-tabs > button[aria-selected=true],
+html.ilg.ilg-tool-panels body .ilg-composer-tabs > button.ilg-tab-preview {font-weight:500;opacity:1;color:var(--ilg-sheet-ink);}
+/* Only the sticky header samples the moving list. One continuous fade
+   behind both the tabs and the search field keeps their labels sharp. */
+@media (min-height:521px) {
+    html.ilg.ilg-tool-panels body :is(#options,#extensionsMenu,#qr--bar:not(.ilg-quick-many)) .ilg-tab-space::before,
+    html.ilg.ilg-tool-panels body #qr--bar .ilg-quick-search::before {
+        content:"";
+        position:absolute;
+        pointer-events:none;
+        z-index:-1;
+        inset:-2px calc(0px - var(--ilg-sheet-gutter)) -32px;
+        background:var(--ilg-panel-rail);
+        --ilg-edge-mask:linear-gradient(to bottom,#000 calc(100% - 40px),#000d calc(100% - 30px),#0005 calc(100% - 16px),transparent);
+        -webkit-mask-image:var(--ilg-edge-mask);
+        mask-image:var(--ilg-edge-mask);
+        opacity:0;
+    }
+    html.ilg.ilg-tool-panels body #qr--bar .ilg-quick-search::before { top:-72px; }
+    html.ilg.ilg-tool-panels body :is(#options,#extensionsMenu,#qr--bar:not(.ilg-quick-many)) .ilg-composer-tabs-scrolled::before,
+    html.ilg.ilg-tool-panels body #qr--bar .ilg-composer-tabs-scrolled ~ .ilg-quick-search::before { opacity:1; }
+    @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+        html.ilg.ilg-tool-panels body:not(.no-blur) :is(#options,#extensionsMenu,#qr--bar:not(.ilg-quick-many)) .ilg-tab-space::before,
+        html.ilg.ilg-tool-panels body:not(.no-blur) #qr--bar .ilg-quick-search::before {
+            background:color-mix(in srgb,var(--ilg-sheet-base) 24%,transparent);
+            -webkit-backdrop-filter:blur(10px) saturate(1.15);
+            backdrop-filter:blur(10px) saturate(1.15);
+        }
+    }
+    @media (prefers-reduced-motion:no-preference) {
+        html.ilg.ilg-tool-panels body:not(.reduced-motion) :is(#options,#extensionsMenu,#qr--bar:not(.ilg-quick-many)) .ilg-tab-space::before,
+        html.ilg.ilg-tool-panels body:not(.reduced-motion) #qr--bar .ilg-quick-search::before { transition:opacity 120ms ease-out; }
+    }
+}
+html.ilg.ilg-tool-panels body #extensionsMenu .ilg-tool-row.ilg-tool-wide { grid-column:1/-1; }
+html.ilg.ilg-tool-panels body #extensionsMenu .ilg-tool-row { min-height:58px; }
+html.ilg.ilg-tool-panels.ilg-qrfold:is(.ilg-qr-open,.ilg-qr-preview) body #form_sheld #qr--bar .ilg-quick-search {
+    top:62px;
+    margin:7px 4px 5px;
+    color:var(--ilg-sheet-ink);
+    background:var(--ilg-sheet-press);
+    border-radius:22px;
+    box-shadow:inset 0 0 0 1px var(--ilg-sheet-rule);
+}
+html.ilg.ilg-tool-panels.ilg-qrfold:is(.ilg-qr-open,.ilg-qr-preview) body #form_sheld #qr--bar > .qr--buttons:where(:not([data-nvwa-style="author"],#catgod-oracle-qrbar)) {
+    grid-template-columns:repeat(2,minmax(0,1fr));gap:0 6px;
+}
+html.ilg.ilg-tool-panels.ilg-qrfold:is(.ilg-qr-open,.ilg-qr-preview) body #form_sheld #qr--bar .qr--button:where(:not(#catgod-oracle-qrbar *,[data-nvwa-style="author"],[data-nvwa-style="author"] *)) {
+    font-size:13px;gap:8px;min-height:54px;padding:7px 9px;
+}
+html.ilg.ilg-tool-panels.ilg-qrfold:is(.ilg-qr-open,.ilg-qr-preview) body #form_sheld #qr--bar .qr--button.ilg-quick-long {
+    font-size:12px;gap:6px;padding-inline:7px;
+}
+html.ilg.ilg-tool-panels.ilg-qrfold:is(.ilg-qr-open,.ilg-qr-preview) body #form_sheld #qr--bar .qr--button:where(:not([data-ilg-entry],#catgod-oracle-qrbar *,[data-nvwa-style="author"],[data-nvwa-style="author"] *)) > .qr--button-icon {
+    flex:0 0 18px;font-size:15px;text-align:center;margin:0;opacity:.82;
+}
+html.ilg.ilg-tool-panels.ilg-qrfold:is(.ilg-qr-open,.ilg-qr-preview) body #form_sheld #qr--bar .qr--button.ilg-quick-last {grid-column:1/-1;}
+@media (max-width:365px) {
+    html.ilg.ilg-tool-panels body #options .options-content > a[id],
+    html.ilg.ilg-tool-panels body #extensionsMenu .ilg-tool-row { font-size:13px;gap:7px;padding-inline:6px; }
+    html.ilg.ilg-tool-panels body #options .options-content > a#option_select_chat {font-size:15px;}
+}
+@media (max-height:520px) {
+    html.ilg.ilg-tool-panels body :is(#options .options-content,#extensionsMenu,#form_sheld #qr--bar) > .ilg-tab-space {position:relative;}
+    html.ilg.ilg-tool-panels.ilg-qrfold:is(.ilg-qr-open,.ilg-qr-preview) body #form_sheld #qr--bar .ilg-quick-search {top:0;}
+}
+html.ilg.ilg-tool-panels body #options.ilg-page-preview { display:flex !important; }
+html.ilg.ilg-tool-panels body #extensionsMenu.ilg-page-preview { display:grid !important; }
+html.ilg.ilg-tool-panels body .ilg-page-preview { pointer-events:none !important; }
+html.ilg.ilg-tool-panels body .ilg-page-preview .ilg-tab-space { visibility:hidden; }
+html.ilg.ilg-tool-panels body #options .options-content > a[id]:is(:active,:focus-visible),
+html.ilg.ilg-tool-panels body #extensionsMenu .ilg-tool-row:is(:active,:focus-visible),
+html.ilg.ilg-tool-panels.ilg-qrfold:is(.ilg-qr-open,.ilg-qr-preview) body #form_sheld #qr--bar .qr--button:where(:not([data-nvwa-style="author"],[data-nvwa-style="author"] *, #catgod-oracle-qrbar *)):is(:active,:focus-visible) {
+    background:radial-gradient(ellipse 76% 125% at 15% 0,#ffffff24, transparent),var(--ilg-sheet-press);
+    box-shadow:inset 0 1px 1px var(--ilg-sheet-shine), inset 0 -1px 0 var(--ilg-sheet-rule);
+}
+@media (hover:hover) {
+    html.ilg.ilg-tool-panels body #options .options-content > a[id]:hover,
+    html.ilg.ilg-tool-panels body #extensionsMenu .ilg-tool-row:hover { background-color:var(--ilg-sheet-press); }
+}
+@media (prefers-reduced-motion:no-preference) {
+    html.ilg.ilg-merged-tools body:not(.reduced-motion) #form_sheld #options_button::before {
+        transition:rotate .31s cubic-bezier(.2,.9,.26,1.18),scale .14s ease;
+    }
+    html.ilg.ilg-merged-tools body:not(.reduced-motion) #form_sheld #options_button:active::before {scale:.83;}
+}
+html.ilg.ilg-tool-panels.ilg-light body #options .options-content > a#option_delete_mes { color:#a61d19 !important; }
+html.ilg.ilg-sheet-open body #form_sheld #nonQRFormItems #send_textarea {
+    color:var(--ilg-sheet-ink) !important;
+}
+
+html.ilg.ilg-tool-panels.ilg-light body .ilg-composer-tabs > button[aria-selected=true] {color:var(--ilg-sheet-ink);}
+html.ilg.ilg-tool-panels body .ilg-composer-tabs > button:not(:disabled):not([aria-selected=true],.ilg-tab-preview) {opacity:.81;}
+@media (prefers-reduced-motion:no-preference) {
+    html.ilg.ilg-tool-panels body:not(.reduced-motion) #ilg-sheet-tabs > button {transition:opacity 140ms ease-out;}
+}
+html.ilg.ilg-tool-panels body #options .options-content > a#option_continue > span {display:flex;align-items:center;gap:10px;}
+html.ilg.ilg-tool-panels body #options .options-content > a#option_continue > span::before {
+    content:"";display:inline-block;width:28px;height:23px;background:currentColor;
+    mask:var(--ilg-logo) center/contain no-repeat;
+}
+html.ilg.ilg-sheet-open.ilg-merged-tools body #form_sheld #nonQRFormItems #leftSendForm > #options_button[aria-expanded=true]::before {background:var(--ilg-sheet-ink);}
+html.ilg.ilg-tool-panels body #options .options-content > a#option_select_chat > span[data-i18n] {min-width:0;}
+html.ilg.ilg-tool-panels body #options .options-content > a#option_select_chat::after { margin-inline-start:auto; }
+html.ilg.ilg-tool-panels body #options .options-content > a#option_select_chat[data-ilg-count]::after {margin-inline-start:0;}
+
+/* Keep the welcome mark above the rim and leave the actual chat untouched. */
+@media (min-height:690px) {
+    html.ilg.ilg-sheet-open.ilg-home:not(.ilg-recent-open) body #ilg-home {
+        transform:translateY(calc((var(--ilg-sheet-y) - 100dvh) / 2 + 4vh)) scale(.7);
+    }
+    html.ilg.ilg-sheet-open.ilg-home body #ilg-home .ilg-home-recent { visibility:hidden; }
+}
+@media (max-height:689px) {
+    html.ilg.ilg-sheet-open.ilg-home body #ilg-home {opacity:0;}
+}
+@media (prefers-reduced-motion:reduce) {
+    html.ilg body #ilg-home {transition:none;}
+}
+html.ilg body.reduced-motion #ilg-home {transition:none;}
+/* Keep wrapping, placeholder truncation and the draft origin identical while opening. */
+html.ilg.ilg-tool-panels body #form_sheld #nonQRFormItems #send_textarea:placeholder-shown {
+    text-overflow:ellipsis;
+}
+html.ilg.ilg-tool-panels body #form_sheld #nonQRFormItems #send_textarea:placeholder-shown::placeholder {
+    overflow:hidden;
+    white-space:nowrap;
+    text-overflow:ellipsis;
+}
+
+/* A character chat adds bookmark and group actions. Share spare height across shorter lists. */
+html.ilg.ilg-tool-panels body #options .options-content {
+    align-content:stretch;
+    grid-template-rows: max-content;
+}
+@media (min-height:521px) {
+    html.ilg.ilg-tool-panels body :is(#options.ilg-page-preview .options-content,#extensionsMenu.ilg-page-preview,#qr--bar.ilg-page-preview) {
+        clip-path:inset(62px 0 0);
+    }
+}
+
+/* Keep the active scrollport composited across drag, settle and preview removal. */
+html.ilg.ilg-sheet-open body #options:is(.ilg-composer-open,.ilg-page-preview) .options-content,
+html.ilg.ilg-sheet-open body :is(#extensionsMenu,#qr--bar):is(.ilg-composer-open,.ilg-page-preview) {
+    will-change:transform;
 }

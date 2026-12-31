@@ -21,7 +21,10 @@ assert(!native(popup()),'An unregistered look-alike is not a host popup');
 const transparent=popup(false);registry.push({dlg:transparent});assert(!native(transparent));
 assert(!native(standard,{}),'Absent host capability must not claim ownership');
 passed.push('Only registered non-transparent host Popup instances qualify; look-alikes and absent API fail closed');
-function track({id='',container=null,inDrawer=false}={}){return vm.runInNewContext('(function(el){'+trackBody+'})(el)',{el:{id,closest:()=>container},isNativePopup:native,popupOwnsStyle:ownsStyle,inDrawer:()=>inDrawer});}
+function track({id='',container=null,inDrawer=false,tools=false,composer=false}={}){return vm.runInNewContext('(function(el){'+trackBody+'})(el)',{root:{classList:{contains:key=>tools&&key==='ilg-tool-panels'}},composerGlassSurface:()=>composer,el:{id,closest:()=>container},isNativePopup:native,popupOwnsStyle:ownsStyle,inDrawer:()=>inDrawer});}
+assert(!track({tools:true,composer:true}), 'The shared sheet owns the composer glass');
+assert(track({composer:true}));
+assert(track({tools:true,container:standard}));
 assert(track({container:standard}));assert(!track({container:popup()}));
 const messageDelete=popup(true,true);registry.push({dlg:messageDelete});assert(!track({container:messageDelete}));
 assert(!track({id:'world_popup',inDrawer:true}));assert(track({id:'nonQRFormItems'}));
